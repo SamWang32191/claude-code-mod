@@ -1,0 +1,4 @@
+**/.DS_Store
+
+# Claude Code 載入 mod 時自動產生的型別檔
+mods/*/.claude-plugin/types/

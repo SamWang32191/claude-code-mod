@@ -1,0 +1,14 @@
+{
+  "name": "claude-code-mod",
+  "owner": {
+    "name": "SamWang32191"
+  },
+  "description": "自製的 Claude Code mod 合集",
+  "plugins": [
+    {
+      "name": "paper-notebook",
+      "source": "./mods/paper-notebook",
+      "description": "紙本筆記風主題：米黃紙張、點陣底紋、便利貼訊息"
+    }
+  ]
+}
