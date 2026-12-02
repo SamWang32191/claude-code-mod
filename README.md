@@ -6,7 +6,7 @@
 
 | 名稱 | 說明 |
 | --- | --- |
-| [`paper-notebook`](mods/paper-notebook) | 紙本筆記風主題：米黃紙張配色、點陣筆記本底紋、便利貼樣式的使用者訊息、等寬字體。亮色與暗色模式各有一套。主題只在 Claude 桌面 app 與手機 app 顯示。 |
+| [`paper-notebook`](mods/paper-notebook) | 紙本筆記風主題：米黃紙張配色、點陣筆記本底紋、便利貼樣式的使用者訊息、等寬字體。亮色與暗色模式各有一套。主題只在 Claude 桌面 app 顯示。 |
 
 ## 安裝
 
