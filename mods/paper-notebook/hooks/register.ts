@@ -70,8 +70,8 @@ const NOTE: ThemeMessageRule = {
 const LOOK: ThemeSetArgs = {
   ...GROUND,
   style: {
-    Text: { fontFamily: ['mono'], fontSize: 16, lineHeight: 26 },
-    Heading: { fontFamily: ['mono'], fontWeight: 'semibold' },
+    Text: { fontFamily: ['serif'], fontSize: 16, lineHeight: 26 },
+    Heading: { fontFamily: ['serif'], fontWeight: 'semibold' },
     UserMessage: [
       { ...NOTE, rotate: -1 },
       { ...NOTE, rotate: 0.8 },
