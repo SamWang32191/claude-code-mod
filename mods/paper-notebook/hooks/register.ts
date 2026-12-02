@@ -103,8 +103,17 @@ export const register: Register = on => {
       return $.theme.set(GROUND)
     })
 
-    if (!set.isDrawn) {
-      $.ui.status(set.reason)
+    // 畫不出來時把原因放上狀態列；畫得出來就清掉，免得 reload 前留下的舊訊息還掛著。
+    $.ui.status(set.isDrawn ? undefined : set.reason)
+
+    return next(e)
+  })
+
+  // 桌面版和手機版通常在 session.start 之後才連上。連上時會把先存著的主題畫出來，
+  // 所以 session.start 當時留下的「還沒有 client 能畫主題」要在這裡清掉。
+  on('session.attach', ($, e, next) => {
+    if (e.surface === 'desktop' || e.surface === 'mobile') {
+      $.ui.status(undefined)
     }
 
     return next(e)
