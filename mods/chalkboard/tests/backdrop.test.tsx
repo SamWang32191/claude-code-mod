@@ -119,13 +119,13 @@ test('桌面版的黑板從側邊欄右邊開始、左邊是牆；手機版整�
 test('側邊欄底下的牆比黑板上任何一處都暗', async $ => {
   const source = (await drawOn($, 'desktop'))!
   const wall = wallOf(source)
-  const board = [...(source.match(/<radialGradient id="board"[^>]*>([\s\S]*?)<\/radialGradient>/)?.[1] ?? '').matchAll(/stop-color="(#[0-9a-f]{6})"/g)].map(
+  const boardStops = [...(source.match(/<radialGradient id="board"[^>]*>([\s\S]*?)<\/radialGradient>/)?.[1] ?? '').matchAll(/stop-color="(#[0-9a-f]{6})"/g)].map(
     ([, color]) => color!,
   )
 
   expect(wall).toBeDefined()
-  expect(board.length).toBeGreaterThan(0)
-  for (const color of board) {
+  expect(boardStops.length).toBeGreaterThan(0)
+  for (const color of boardStops) {
     expect({ wall, color, isDarker: luminance(wall!) < luminance(color) }).toEqual({ wall, color, isDarker: true })
   }
 })
