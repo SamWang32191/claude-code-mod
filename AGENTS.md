@@ -1,3 +1,9 @@
+## Mods
+
+This repo overrides plugin-authoring's theme recipe: a mod's colors live in `mods/<mod>/palette.ts`, and `bun run gen` bakes them into `hooks/colors.gen.ts`, which the hooks module imports. `tools/make-colors.js` is the repo's single copy and runs only at gen time; when Claude Code updates, refresh it from the plugin-authoring skill folder and rerun `bun run gen`.
+
+Mod tests live in `mods/<mod>/tests/` and import only files inside that mod's folder; repo checks live in `tests/`. Done means `bun run test` exits 0.
+
 ## Agent skills
 
 ### Issue tracker

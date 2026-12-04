@@ -1,35 +1,6 @@
-import type { Register, ThemeMessageRule, ThemeSetArgs } from 'claude-code'
+import type { Register, ThemeMessageRule, ThemeResult, ThemeSetArgs } from 'claude-code'
 
-import { makeColors } from './make-colors.js'
-
-// 小時候教室裡的墨綠黑板：只有暗色一套，不管 app 是亮是暗都是黑板。
-const { theme, problems } = makeColors({
-  label: '黑板',
-  only: 'dark',
-  dark: {
-    // 彩色粉筆：黃、紅、綠、橘、藍
-    roles: { accent: '#f0d36a', danger: '#f08c86', success: '#a8d48e', warning: '#f2a65e', pro: '#8ec5ea' },
-    gray: {
-      anchors: {
-        'surface-0': '#2e4739',
-        'surface-1': '#324b3d',
-        'surface-2': '#354f41',
-        'surface-3': '#365042',
-        'text-primary': '#f1efe7',
-        'text-secondary': '#d3d9cf',
-        'text-muted': '#b2c0b3',
-      },
-    },
-  },
-})
-
-// 你的訊息：板擦剛擦過、比較亮的一塊，再用粉筆框起來。
-const colors: typeof theme = {
-  ...theme,
-  inputs: {
-    dark: { ...theme.inputs.dark, 'bg-user-message': '#36523f', 'text-user-message': '#f4f2ea' },
-  },
-}
+import { colors } from './colors.gen.js'
 
 const SCENE = 'chalkboard-classroom'
 
@@ -253,18 +224,16 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     today = new Date(await $.clock.now())
 
-    // 開發時用：如果配色會讓桌面版整套不畫，用 toast 提醒。
-    const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
-
-    if (unpainted !== undefined) {
-      $.ui.toast(unpainted)
-    }
-
     // 舊版 app 不認得 style 時會整個丟錯，就退回只有顏色和黑板的版本。
-    const set = await $.theme.set(LOOK).catch(async (error: unknown) => {
-      $.ui.log(`chalkboard: ${String(error)}`)
-      return $.theme.set(GROUND)
-    })
+    // 連這個也被拒，就當作主題沒存起來：照樣把原因寫上狀態列、照樣往下走，
+    // 不然 hook 會被跳過，reload 前留下的舊訊息就一直掛著。
+    const set: ThemeResult = await $.theme
+      .set(LOOK)
+      .catch(async (error: unknown) => {
+        $.ui.log(`chalkboard: ${String(error)}`)
+        return $.theme.set(GROUND)
+      })
+      .catch((error: unknown) => ({ isDrawn: false, reason: `chalkboard: ${String(error)}` }))
 
     // 純終端機沒有 client 會畫主題（isDrawn 為 false 但有 requestId），不算問題。
     // 只有主題沒存起來才把原因放上狀態列，其他情況清掉舊訊息。
