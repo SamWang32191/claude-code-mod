@@ -26,8 +26,6 @@ claude plugin install paper-notebook --marketplace SamWang32191/claude-code-mod
 
 在桌面 app（`/plugin` 無法使用）：點輸入框旁的 **+** → **Plugins** → **Add marketplace**，填 `SamWang32191/claude-code-mod`，再 **Add plugin**。
 
-> 這是 private repo：安裝的人需要有這個 repo 的讀取權限，且本機已設定好 github.com 的 git 憑證（SSH key，或 `gh auth login` 後再 `gh auth setup-git`）。安裝過程不會詢問帳密。
-
 ## 開發
 
 本機直接從資料夾載入，不需安裝：
