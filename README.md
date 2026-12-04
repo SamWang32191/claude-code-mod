@@ -7,6 +7,7 @@
 | 名稱 | 說明 |
 | --- | --- |
 | [`paper-notebook`](mods/paper-notebook) | 紙本筆記風主題：米黃紙張配色、點陣筆記本底紋、便利貼樣式的使用者訊息、明體（serif）內文與標題。亮色與暗色模式各有一套。主題只在 Claude 桌面 app 顯示。 |
+| [`chalkboard`](mods/chalkboard) | 黑板風主題：暗色是墨綠黑板配粉筆白字與彩色粉筆強調色，亮色是白板配馬克筆色；使用者訊息是擦亮的一塊板面（白板上是淡黃磁鐵貼），底紋是淡淡的粉筆擦痕。主題只在 Claude 桌面 app 顯示。 |
 
 ## 安裝
 
@@ -39,6 +40,7 @@ claude --plugin-dir ./mods/paper-notebook
 ```bash
 claude plugin validate .
 claude plugin validate ./mods/paper-notebook
+claude plugin validate ./mods/chalkboard
 ```
 
 新增 mod 時，在 `mods/` 建立資料夾，並把它加進 `.claude-plugin/marketplace.json` 的 `plugins`。

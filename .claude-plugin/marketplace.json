@@ -9,6 +9,11 @@
       "name": "paper-notebook",
       "source": "./mods/paper-notebook",
       "description": "紙本筆記風主題：米黃紙張、點陣底紋、便利貼訊息"
+    },
+    {
+      "name": "chalkboard",
+      "source": "./mods/chalkboard",
+      "description": "黑板風主題：墨綠黑板與粉筆字，亮色是白板配馬克筆"
     }
   ]
 }
