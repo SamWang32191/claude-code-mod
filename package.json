@@ -1,0 +1,9 @@
+{
+  "name": "claude-code-mod",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "gen": "bun scripts/gen-colors.ts",
+    "test": "bun scripts/test.ts"
+  }
+}

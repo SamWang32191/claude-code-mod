@@ -1,0 +1,96 @@
+// 整個 repo 層級、不屬於單一 mod 的檢查。mod 自己的行為在 mods/<mod>/tests/，由 `claude plugin test` 跑。
+import { describe, expect, test } from 'bun:test'
+import { readdir } from 'node:fs/promises'
+import { join } from 'node:path'
+
+import { colorsOf, generate, modsWithPalette, render, type Palette } from '../scripts/gen-colors.ts'
+import { makeColors } from '../tools/make-colors.js'
+
+const ROOT = join(import.meta.dir, '..')
+const MODS = join(ROOT, 'mods')
+
+const json = async (path: string) => JSON.parse(await Bun.file(join(ROOT, path)).text())
+const modNames = async () => (await readdir(MODS, { withFileTypes: true })).filter(d => d.isDirectory()).map(d => d.name).sort()
+
+describe('事先算好的顏色', () => {
+  test('每個 mod 的 colors.gen.ts 都是從現在的 palette.ts 算出來的，而且配色可以出貨', async () => {
+    const results = await generate({ write: false })
+
+    expect(results.map(r => r.mod)).toEqual(await modNames())
+    for (const { mod, problems, isFresh } of results) {
+      expect({ mod, problems, isFresh }).toEqual({ mod, problems: [], isFresh: true })
+    }
+  })
+
+  test('對任何角色色，算好的 colors 都等於 makeColors 的結果，只是把訊息顏色接在同一個模式最後', async () => {
+    // 固定種子的亂數角色色，套在每個 mod 真正的配色上。
+    let state = 20261204
+    const hex = () => {
+      state = (state * 1103515245 + 12345) % 2 ** 31
+      return `#${(state % 0x1000000).toString(16).padStart(6, '0')}`
+    }
+
+    for (const mod of await modsWithPalette()) {
+      const { default: palette } = (await import(join(MODS, mod, 'palette.ts'))) as { default: Palette }
+
+      for (let run = 0; run < 25; run += 1) {
+        const roles = { accent: hex(), danger: hex(), success: hex(), warning: hex(), pro: hex() }
+        const varied: Palette = palette.only === undefined ? { ...palette, roles } : { ...palette, [palette.only]: { ...palette[palette.only], roles } }
+        const { messages = {}, ...definition } = varied
+        const { theme } = makeColors(definition)
+        const { colors } = colorsOf(varied)
+
+        // 鍵的順序也要一樣：送給 $.theme.set 的 JSON 才會跟以前逐字相同。
+        expect(Object.keys(colors)).toEqual(Object.keys(theme))
+        for (const mode of Object.keys(theme.inputs) as ('light' | 'dark')[]) {
+          const added = messages[mode] ?? {}
+          expect(Object.keys(colors.inputs[mode]!)).toEqual([...Object.keys(theme.inputs[mode]!), ...Object.keys(added)])
+          expect(colors.inputs[mode]).toEqual({ ...theme.inputs[mode], ...added })
+        }
+
+        // 寫成檔案再讀回來，還是同一個物件。
+        const text = render(colors)
+        expect(JSON.parse(text.slice(text.indexOf('= ') + 2))).toEqual(colors)
+      }
+    }
+  })
+})
+
+describe('repo 的結構', () => {
+  test('make-colors.js 只有 tools/ 這一份，mod 不再各帶一份、也不在載入時跑 makeColors', async () => {
+    for (const mod of await modNames()) {
+      const hooks = await readdir(join(MODS, mod, 'hooks'))
+      expect(hooks.filter(name => name.startsWith('make-colors'))).toEqual([])
+
+      for (const name of hooks.filter(name => /\.(tsx?|jsx?|mjs)$/.test(name))) {
+        const source = await Bun.file(join(MODS, mod, 'hooks', name)).text()
+        expect({ file: `${mod}/hooks/${name}`, callsMakeColors: source.includes('makeColors(') }).toEqual({
+          file: `${mod}/hooks/${name}`,
+          callsMakeColors: false,
+        })
+      }
+    }
+  })
+
+  test('marketplace、每個 mod 的 plugin.json、README 列的是同一組 mod，說明也一致', async () => {
+    const marketplace = await json('.claude-plugin/marketplace.json')
+    const readme = await Bun.file(join(ROOT, 'README.md')).text()
+    const listed = marketplace.plugins.map((p: { name: string }) => p.name).sort()
+
+    expect(listed).toEqual(await modNames())
+
+    for (const entry of marketplace.plugins as { name: string; source: string; description: string }[]) {
+      const manifest = await json(join(entry.source, '.claude-plugin', 'plugin.json'))
+      const hooks = await json(join(entry.source, 'hooks', 'hooks.json'))
+
+      expect(entry.source).toBe(`./mods/${entry.name}`)
+      expect(manifest.name).toBe(entry.name)
+      expect(manifest.description).toBe(entry.description)
+      expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/)
+      for (const module of hooks.modules as string[]) {
+        expect(await Bun.file(join(ROOT, entry.source, 'hooks', module)).exists()).toBe(true)
+      }
+      expect(readme).toContain(`[\`${entry.name}\`](mods/${entry.name})`)
+    }
+  })
+})
