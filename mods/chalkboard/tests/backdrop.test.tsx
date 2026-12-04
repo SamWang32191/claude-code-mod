@@ -38,6 +38,15 @@ function linesOf(source: string): Line[] {
 /** 一行直寫的字往下佔到哪裡：每個字一個字高（26）加字距。 */
 const bottomOf = (line: Line) => line.y + [...line.text].length * (26 + line.spacing)
 
+/** 桌面版側邊欄底下那面牆的顏色：從視窗左緣、寬 320 點、整個高度的那塊。 */
+const wallOf = (source: string) => source.match(/<rect x="0" y="0" width="320" height="100%" fill="(#[0-9a-f]{6})"\/>/)?.[1]
+
+/** WCAG 2 的相對亮度：越小越暗。 */
+function luminance(hex: string): number {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+}
+
 async function drawOn($: Engine, surface: 'desktop' | 'mobile') {
   const ui = await $.ui.mount({ ...BACKDROP, surface })
   const svg = await ui.find({ type: 'Svg' })
@@ -99,10 +108,26 @@ test('桌面版的黑板從側邊欄右邊開始、左邊是牆；手機版整�
   const desktop = await drawOn($, 'desktop')
   const mobile = await drawOn($, 'mobile')
 
-  expect(desktop).toContain('<rect x="0" y="0" width="320" height="100%" fill="#1f2d25"/>')
+  // 牆用位置認，不綁色碼：牆的顏色是設計決定，改色不該讓這條測試變紅。
+  const wall = wallOf(desktop!)
+  expect(wall).toBeDefined()
   expect(desktop).toContain('<rect x="320" y="0" width="100%" height="100%" fill="url(#board)"/>')
-  expect(mobile).not.toContain('fill="#1f2d25"')
+  expect(mobile).not.toContain(`fill="${wall}"`)
   expect(mobile).toContain('<rect x="0" y="0" width="100%" height="100%" fill="url(#board)"/>')
+})
+
+test('側邊欄底下的牆比黑板上任何一處都暗', async $ => {
+  const source = (await drawOn($, 'desktop'))!
+  const wall = wallOf(source)
+  const boardStops = [...(source.match(/<radialGradient id="board"[^>]*>([\s\S]*?)<\/radialGradient>/)?.[1] ?? '').matchAll(/stop-color="(#[0-9a-f]{6})"/g)].map(
+    ([, color]) => color!,
+  )
+
+  expect(wall).toBeDefined()
+  expect(boardStops.length).toBeGreaterThan(0)
+  for (const color of boardStops) {
+    expect({ wall, color, isDarker: luminance(wall!) < luminance(color) }).toEqual({ wall, color, isDarker: true })
+  }
 })
 
 test('還沒拿到時間前，黑板照畫，只是沒有日期和值日生', async $ => {

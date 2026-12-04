@@ -67,14 +67,14 @@ function frameBar(x: number, length: string, along: 'H' | 'V', shadowOnLeft = fa
  * 所以照預設寬度把黑板從側邊欄右邊開始畫，側邊欄底下是深色的牆。
  */
 function board(now: Date | undefined, left: number): string {
-  const wall = left > 0 ? `<rect x="0" y="0" width="${left}" height="100%" fill="#1f2d25"/>` : ''
+  const wall = left > 0 ? `<rect x="0" y="0" width="${left}" height="100%" fill="#0f1b14"/>` : ''
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
   <defs>
     <radialGradient id="board" cx="45%" cy="40%" r="80%">
-      <stop offset="0" stop-color="#34503f"/>
-      <stop offset="0.7" stop-color="#2e4739"/>
-      <stop offset="1" stop-color="#273d31"/>
+      <stop offset="0" stop-color="#223c2c"/>
+      <stop offset="0.7" stop-color="#1c3327"/>
+      <stop offset="1" stop-color="#162a1f"/>
     </radialGradient>
     <filter id="dust" x="0" y="0" width="100%" height="100%">
       <feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="2" seed="7"/>

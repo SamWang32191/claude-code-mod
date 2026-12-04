@@ -10,10 +10,10 @@ export default {
     roles: { accent: '#f0d36a', danger: '#f08c86', success: '#a8d48e', warning: '#f2a65e', pro: '#8ec5ea' },
     gray: {
       anchors: {
-        'surface-0': '#2e4739',
-        'surface-1': '#324b3d',
-        'surface-2': '#354f41',
-        'surface-3': '#365042',
+        'surface-0': '#1c3327',
+        'surface-1': '#20372a',
+        'surface-2': '#233b2e',
+        'surface-3': '#243c2f',
         'text-primary': '#f1efe7',
         'text-secondary': '#d3d9cf',
         'text-muted': '#b2c0b3',
@@ -22,6 +22,6 @@ export default {
   },
   // 你的訊息：板擦剛擦過、比較亮的一塊，再用粉筆框起來。
   messages: {
-    dark: { 'bg-user-message': '#36523f', 'text-user-message': '#f4f2ea' },
+    dark: { 'bg-user-message': '#243d2c', 'text-user-message': '#f4f2ea' },
   },
 } satisfies Palette
