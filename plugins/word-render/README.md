@@ -21,6 +21,7 @@ claude plugin install word-render --marketplace SamWang32191/claude-code-mod
 - **備援渲染**：直接呼叫 `soffice --headless` 與 `pdftoppm`，不需要 Codex 的 Documents plugin。可用 `--soffice` 或 `SOFFICE_PATH` 指定 LibreOffice。
 - **`--check-only`**：多了 `LibreOfficePath` 與 `FallbackAvailable`，說明備援是否真的可用。
 - **macOS 工作目錄**：改成 `~/.claude/tmp/word-render`。
+- **macOS 暫存檔**：Word 要開的 DOCX 副本和匯出的 PDF 直接放在工作目錄裡，以 `codex-word-job-<uuid>` 命名，不再每次開一個 job 子目錄。Word for Mac 對每個沒開過的子目錄都會重新要求授權，已授權資料夾裡的新檔案則不會。代價是 Word 看到的檔名不是原檔名。Word 有時在 word-render 不再等待之後才寫完 PDF，這種留下來的 `codex-word-job-*` 檔滿一天後，會在之後的渲染開始時刪掉。
 - **SKILL.md**：改成 Claude Code 的路徑與權限說明。
 
 `render_with_word.ps1` 與它的測試跟原版逐字相同，`codex-word-job-` 這類內部名稱因此保留。

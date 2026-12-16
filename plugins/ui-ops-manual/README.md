@@ -26,6 +26,8 @@ claude plugin install ui-ops-manual --marketplace SamWang32191/claude-code-mod
 - **獨立審核**：由 `ui-ops-manual:delivery-reviewer` subagent 在全新 context 進行，review 紀錄會註明審核者是 subagent。指定人工審核時維持 `independent review pending`。
 - **提問與呼叫**：用 `AskUserQuestion` 提問，用 Skill 工具載入其他技能。
 
+另外，`references/safe-word-render-policy.md` 的 Word 工作根目錄改成 `~/.claude/tmp/word-render`，也不再寫「每次渲染建立並清除一個 job 子目錄」，因為 word-render 在 macOS 上不開子目錄。
+
 `scripts/` 除了 `bootstrap.py` 都跟原版逐字相同。
 
 看原版之後改了什麼（在原版的 clone 裡執行）：

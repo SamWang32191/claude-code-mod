@@ -51,6 +51,10 @@ LIBREOFFICE_BACKEND = "libreoffice-headless"
 LIBREOFFICE_TIMEOUT_SECONDS = 300.0
 MACOS_PDF_SETTLE_TIMEOUT_SECONDS = 30.0
 MACOS_PDF_SETTLE_POLL_SECONDS = 0.1
+MACOS_JOB_FILE_PREFIX = "codex-word-job-"
+# Word can finish a job's PDF after its render stopped waiting for it, and then nothing
+# removes that file.  No single render takes a day, so job files that old belong to none.
+MACOS_STALE_JOB_FILE_SECONDS = 24 * 60 * 60
 
 
 MACOS_WORD_EXPORT_SCRIPT = r'''on run argv
@@ -427,6 +431,20 @@ def run_windows_word(
         raise RenderError("Windows Word renderer wrote invalid JSON evidence.") from error
 
 
+def remove_stale_macos_job_files(work_dir: Path) -> None:
+    cutoff = time.time() - MACOS_STALE_JOB_FILE_SECONDS
+    try:
+        candidates = list(work_dir.glob(f"{MACOS_JOB_FILE_PREFIX}*"))
+    except OSError:
+        return
+    for path in candidates:
+        try:
+            if path.is_file() and path.stat().st_mtime < cutoff:
+                path.unlink()
+        except OSError:
+            pass
+
+
 def run_macos_word(
     capability: WordCapability,
     source_path: Path,
@@ -439,14 +457,19 @@ def run_macos_word(
         raise RenderError("pdftoppm is required for Word for Mac PNG QA.")
 
     work_dir = macos_word_work_dir(work_dir)
-    job_dir = work_dir / f"codex-word-job-{uuid.uuid4().hex}"
-    working_source = job_dir / source_path.name
-    working_pdf = job_dir / f"{source_path.stem}.pdf"
+    # Word for Mac asks for access again for every folder it has not opened before, even
+    # inside an approved one, but not for new files in an approved folder.  So each job
+    # uses uniquely named files directly in the work directory instead of a subdirectory.
+    job_name = f"{MACOS_JOB_FILE_PREFIX}{uuid.uuid4().hex}"
+    working_source = work_dir / f"{job_name}{source_path.suffix}"
+    working_pdf = work_dir / f"{job_name}.pdf"
     output_pdf = output_dir / f"{source_path.stem}.pdf"
     try:
         work_dir.mkdir(parents=True, exist_ok=True)
-        job_dir.mkdir()
-        shutil.copy2(source_path, working_source)
+        remove_stale_macos_job_files(work_dir)
+        # copyfile, not copy2: the copy must carry the time it was made, or a source last
+        # edited over a day ago would look stale to a render starting while Word reads it.
+        shutil.copyfile(source_path, working_source)
 
         result = run_command(macos_word_export_command(working_source, working_pdf))
         if result.returncode != 0:
@@ -486,9 +509,9 @@ def run_macos_word(
     except OSError as error:
         raise RenderError(f"Word for Mac work directory failed: {error}") from error
     finally:
-        if job_dir.parent == work_dir:
+        for working_file in (working_source, working_pdf):
             try:
-                shutil.rmtree(job_dir)
+                working_file.unlink(missing_ok=True)
             except OSError:
                 pass
 

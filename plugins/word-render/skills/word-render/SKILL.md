@@ -36,7 +36,7 @@ The entry point is `${CLAUDE_SKILL_DIR}/scripts/render_docx.py`. It needs only t
 
 | Option | Use |
 | --- | --- |
-| `--work-dir <dir>` | One persistent folder for every Word probe and temporary document copy, so Word needs folder access once. Pass `~/.claude/tmp/word-render` when a caller needs the same approved folder on Windows and macOS. Each render removes only its own job subdirectory. Without it, macOS uses `WORD_RENDER_TEMP_DIR`, then `~/.claude/tmp/word-render`. |
+| `--work-dir <dir>` | One persistent folder for every Word probe and temporary document copy, so Word needs folder access once. Pass `~/.claude/tmp/word-render` when a caller needs the same approved folder on Windows and macOS. Each render removes the temporary files it created. On macOS they sit directly in the folder, because Word for Mac asks for access again for every new subfolder, and each render also removes `codex-word-job-*` files there that are over a day old. Without it, macOS uses `WORD_RENDER_TEMP_DIR`, then `~/.claude/tmp/word-render`. |
 | `--fallback-policy auto\|allow\|deny` | `auto` (default) and `allow` permit LibreOffice after Word is unavailable or fails. `deny` stops with the stable `[WORD_RENDER_BLOCKED]` error before LibreOffice runs. |
 | `--soffice <path>` | Pin the LibreOffice executable (or set `SOFFICE_PATH`). A pinned path that does not exist disables the fallback. |
 | `--dpi <72-600>` | PNG resolution, default 180. |
