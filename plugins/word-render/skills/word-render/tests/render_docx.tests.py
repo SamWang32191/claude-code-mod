@@ -411,8 +411,8 @@ class RendererSelectionTests(unittest.TestCase):
             notes = work_dir / "notes.txt"
             notes.write_text("keep", encoding="utf-8")
             os.utime(notes, (two_days_ago, two_days_ago))
-            # A render can run for minutes: Word's open and save each wait up to two minutes,
-            # then come the PDF wait and pdftoppm.  An hour-old copy may be a slow render's.
+            # A render can run for minutes: each Word step of the AppleScript can wait up to two
+            # minutes, then come the PDF wait and pdftoppm.  An hour-old copy may be a slow render's.
             slow_render = work_dir / "codex-word-job-00112233445566778899aabbccddeeff.docx"
             slow_render.write_bytes(b"DOCX")
             an_hour_ago = time.time() - 60 * 60
