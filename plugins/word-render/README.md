@@ -1,0 +1,34 @@
+# word-render
+
+把 DOCX 渲染成 PDF 與逐頁 PNG，讓 Claude 看得到實際版面。優先用 Microsoft Word，不能用時改走本機的 LibreOffice。
+
+```bash
+claude plugin install word-render --marketplace SamWang32191/claude-code-mod
+```
+
+呼叫 `/word-render:word-render`，或直接請 Claude 渲染某份 DOCX。
+
+需要 Python 3.9 以上，以及下列其中一組：Microsoft Word（Windows 或 macOS），或 LibreOffice。兩者都要有 `pdftoppm`（poppler）才能轉出 PNG。
+
+## 出處
+
+改寫自 [f00215a5/word-render](https://github.com/f00215a5/word-render) 的 `e26a5b8`，原作者 derick.chang。原版是給 Codex 用的，要用 Codex 請直接安裝原版。
+
+原版沒有附授權條款，根目錄的 MIT 授權不涵蓋這個資料夾。
+
+與原版的差異：
+
+- **備援渲染**：直接呼叫 `soffice --headless` 與 `pdftoppm`，不需要 Codex 的 Documents plugin。可用 `--soffice` 或 `SOFFICE_PATH` 指定 LibreOffice。
+- **`--check-only`**：多了 `LibreOfficePath` 與 `FallbackAvailable`，說明備援是否真的可用。
+- **macOS 工作目錄**：改成 `~/.claude/tmp/word-render`。
+- **SKILL.md**：改成 Claude Code 的路徑與權限說明。
+
+`render_with_word.ps1` 與它的測試跟原版逐字相同，`codex-word-job-` 這類內部名稱因此保留。
+
+看原版之後改了什麼（在原版的 clone 裡執行）：
+
+```bash
+git diff e26a5b8..origin/main
+```
+
+搬進需要的部分後，更新上面的 commit 與 `plugin.json` 的 `version`。

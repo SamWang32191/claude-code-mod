@@ -1,0 +1,10 @@
+{
+  "name": "ui-diagrams",
+  "version": "0.1.0",
+  "author": {
+    "name": "Derick"
+  },
+  "description": "UI 操作說明書要畫流程圖等圖表時，檢查 draw.io 是否就緒並交給上游 drawio-skill",
+  "homepage": "https://github.com/SamWang32191/claude-code-mod/tree/main/plugins/ui-diagrams",
+  "repository": "https://github.com/SamWang32191/claude-code-mod"
+}

@@ -1,6 +1,6 @@
 # claude-code-mod
 
-自製的 Claude Code mod 合集。每個 mod 放在 `mods/<名稱>/`，由 `.claude-plugin/marketplace.json` 統一列出，可以只安裝需要的那幾個。
+自製的 Claude Code mod，以及改寫給 Claude Code 用的 skill 合集。mod 放在 `mods/<名稱>/`，skill plugin 放在 `plugins/<名稱>/`，由 `.claude-plugin/marketplace.json` 統一列出，可以只安裝需要的那幾個。
 
 ## Mods
 
@@ -8,6 +8,18 @@
 | --- | --- |
 | [`paper-notebook`](mods/paper-notebook) | 紙本筆記風主題：米黃紙張配色、點陣筆記本底紋、便利貼樣式的使用者訊息、明體（serif）內文與標題。亮色與暗色模式各有一套。主題只在 Claude 桌面 app 顯示。 |
 | [`chalkboard`](mods/chalkboard) | 黑板風主題：小時候教室裡的墨綠黑板，有木框、粉筆槽（粉筆和板擦），板面留著板擦擦過的痕跡和粉筆灰，右上角直寫當天日期和值日生座號。桌面版的黑板從側邊欄右邊開始，側邊欄底下是深色牆面。使用者訊息用粉筆框起來，強調色是彩色粉筆。只有暗色一套，不管 app 亮暗都是黑板。主題只在 Claude 桌面 app 顯示。 |
+
+## Skill plugins
+
+改寫自 Derick 給 Codex 用的 skill。要用 Codex 請直接安裝[原版](https://github.com/f00215a5/codex-skills)。
+
+| 名稱 | 說明 |
+| --- | --- |
+| [`ui-ops-manual`](plugins/ui-ops-manual) | 產製系統 UI 操作說明書（DOCX）：真實截圖、紅框標註、隱碼、逐頁渲染檢查，最後由獨立的 subagent 審核。會一起裝上 `word-render`。 |
+| [`word-render`](plugins/word-render) | 把 DOCX 渲染成 PDF 與逐頁 PNG：優先用 Microsoft Word，不能用時改走 LibreOffice。 |
+| [`ui-diagrams`](plugins/ui-diagrams) | `ui-ops-manual` 的選配：說明書要畫流程圖等圖表時，檢查 draw.io 是否就緒並交給上游的 drawio-skill。 |
+
+每個資料夾的 README 寫了需要的軟體、依據的原版 commit，以及跟原版的差異。
 
 ## 安裝
 
@@ -29,10 +41,11 @@ claude plugin install paper-notebook --marketplace SamWang32191/claude-code-mod
 
 ## 開發
 
-需要 [Bun](https://bun.sh) 和 Claude Code。本機直接從資料夾載入，不需安裝：
+需要 [Bun](https://bun.sh) 和 Claude Code；skill plugin 的測試還需要 Python 3。本機直接從資料夾載入，不需安裝：
 
 ```bash
 claude --plugin-dir ./mods/paper-notebook
+claude --plugin-dir ./plugins/word-render --plugin-dir ./plugins/ui-ops-manual
 ```
 
 ### 改配色
@@ -53,8 +66,20 @@ bun run gen
 bun run test
 ```
 
-一次跑完：`colors.gen.ts` 有沒有過期、marketplace 和每個 mod 的 `claude plugin validate`（有 warning 也算失敗）、每個 mod 在 `tests/` 底下的測試（`claude plugin test`）。
+一次跑完：`colors.gen.ts` 有沒有過期、marketplace、每個 mod 和每個 skill plugin 的 `claude plugin validate`（有 warning 也算失敗）、每個 mod 在 `tests/` 底下的測試（`claude plugin test`）、每個 skill 在 `tests/` 底下的 Python 測試。
+
+`ui-ops-manual` 的測試需要 Pillow 和 python-docx，第一次會從 PyPI 裝進 `.venv/`。`word-render` 有兩項測試會真的用 LibreOffice 渲染，本機沒有 LibreOffice 或 `pdftoppm` 時自動略過。
 
 ### 新增 mod
 
 在 `mods/` 建立資料夾，加進 `.claude-plugin/marketplace.json` 的 `plugins` 和上面的表格。要配色就寫 `palette.ts` 再 `bun run gen`；測試放在 `mods/<名稱>/tests/`。
+
+### 新增 skill plugin
+
+在 `plugins/` 建立資料夾，加進 `.claude-plugin/marketplace.json` 的 `plugins` 和上面的表格。測試放在 `plugins/<名稱>/skills/<skill>/tests/`，檔名用 `test_*.py` 或 `*.tests.py`，每個檔案都要能單獨執行。需要第三方套件的 skill 附一支 `scripts/bootstrap.py`，測試會用它建立的 venv 來跑。
+
+改寫別人的 skill 時，在該資料夾的 README 寫明出處、依據的 commit、授權和差異。
+
+## 授權
+
+[MIT](LICENSE)，不含 `plugins/`。那裡的 skill 改寫自 Derick 的 [codex-skills](https://github.com/f00215a5/codex-skills) 與 [word-render](https://github.com/f00215a5/word-render)，原版沒有附授權條款。

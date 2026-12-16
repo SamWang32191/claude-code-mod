@@ -1,4 +1,5 @@
-// 整個 repo 層級、不屬於單一 mod 的檢查。mod 自己的行為在 mods/<mod>/tests/，由 `claude plugin test` 跑。
+// 整個 repo 層級、不屬於單一 mod 或 skill plugin 的檢查。mod 自己的行為在 mods/<mod>/tests/，由 `claude plugin test` 跑；
+// skill 自己的行為在 plugins/<plugin>/skills/<skill>/tests/，由 scripts/test.ts 跑。
 import { describe, expect, test } from 'bun:test'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -10,7 +11,10 @@ const ROOT = join(import.meta.dir, '..')
 const MODS = join(ROOT, 'mods')
 
 const json = async (path: string) => JSON.parse(await Bun.file(join(ROOT, path)).text())
-const modNames = async () => (await readdir(MODS, { withFileTypes: true })).filter(d => d.isDirectory()).map(d => d.name).sort()
+const foldersIn = async (path: string) => (await readdir(join(ROOT, path), { withFileTypes: true })).filter(d => d.isDirectory()).map(d => d.name).sort()
+const modNames = () => foldersIn('mods')
+
+type Entry = { name: string; source: string; description: string }
 
 describe('事先算好的顏色', () => {
   test('每個 mod 的 colors.gen.ts 都是從現在的 palette.ts 算出來的，而且配色可以出貨', async () => {
@@ -72,25 +76,43 @@ describe('repo 的結構', () => {
     }
   })
 
-  test('marketplace、每個 mod 的 plugin.json、README 列的是同一組 mod，說明也一致', async () => {
-    const marketplace = await json('.claude-plugin/marketplace.json')
+  test('marketplace、plugin.json、README 列的是同一組 mod 和 skill plugin，說明也一致', async () => {
+    const entries = (await json('.claude-plugin/marketplace.json')).plugins as Entry[]
     const readme = await Bun.file(join(ROOT, 'README.md')).text()
-    const listed = marketplace.plugins.map((p: { name: string }) => p.name).sort()
+    const folders = [...(await foldersIn('mods')).map(name => `./mods/${name}`), ...(await foldersIn('plugins')).map(name => `./plugins/${name}`)]
 
-    expect(listed).toEqual(await modNames())
+    expect(entries.map(entry => entry.source).sort()).toEqual(folders.sort())
 
-    for (const entry of marketplace.plugins as { name: string; source: string; description: string }[]) {
+    for (const entry of entries) {
       const manifest = await json(join(entry.source, '.claude-plugin', 'plugin.json'))
-      const hooks = await json(join(entry.source, 'hooks', 'hooks.json'))
 
-      expect(entry.source).toBe(`./mods/${entry.name}`)
+      expect(entry.source.split('/').at(-1)).toBe(entry.name)
       expect(manifest.name).toBe(entry.name)
       expect(manifest.description).toBe(entry.description)
       expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/)
+      expect(readme).toContain(`[\`${entry.name}\`](${entry.source.slice(2)})`)
+    }
+  })
+
+  test('每個 mod 的 hooks.json 指到的檔案都在', async () => {
+    for (const mod of await modNames()) {
+      const hooks = await json(join('mods', mod, 'hooks', 'hooks.json'))
       for (const module of hooks.modules as string[]) {
-        expect(await Bun.file(join(ROOT, entry.source, 'hooks', module)).exists()).toBe(true)
+        expect({ mod, module, exists: await Bun.file(join(MODS, mod, 'hooks', module)).exists() }).toEqual({ mod, module, exists: true })
       }
-      expect(readme).toContain(`[\`${entry.name}\`](mods/${entry.name})`)
+    }
+  })
+
+  // 相依的 plugin 不在同一個 marketplace 裡，安裝會成功、載入卻會失敗。
+  test('宣告的相依都裝得到', async () => {
+    const entries = (await json('.claude-plugin/marketplace.json')).plugins as Entry[]
+    const names = entries.map(entry => entry.name)
+
+    for (const entry of entries) {
+      const { dependencies = [] } = await json(join(entry.source, '.claude-plugin', 'plugin.json'))
+      for (const dependency of dependencies as string[]) {
+        expect(names).toContain(dependency)
+      }
     }
   })
 })

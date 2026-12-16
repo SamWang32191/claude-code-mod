@@ -2,3 +2,7 @@
 
 # Claude Code 載入 mod 時自動產生的型別檔
 mods/*/.claude-plugin/types/
+
+# skill plugin 的 Python 測試
+.venv/
+__pycache__/
