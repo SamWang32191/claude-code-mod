@@ -392,7 +392,7 @@ class RendererSelectionTests(unittest.TestCase):
                 sorted(path.name for path in work_dir.iterdir()),
             )
 
-    def test_macos_render_removes_day_old_job_files_left_by_earlier_renders(self):
+    def test_macos_render_removes_day_old_job_files_but_not_a_slow_renders_files(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             source = root / "source.docx"
@@ -411,6 +411,12 @@ class RendererSelectionTests(unittest.TestCase):
             notes = work_dir / "notes.txt"
             notes.write_text("keep", encoding="utf-8")
             os.utime(notes, (two_days_ago, two_days_ago))
+            # A render can run for minutes: Word's open and save each wait up to two minutes,
+            # then come the PDF wait and pdftoppm.  An hour-old copy may be a slow render's.
+            slow_render = work_dir / "codex-word-job-00112233445566778899aabbccddeeff.docx"
+            slow_render.write_bytes(b"DOCX")
+            an_hour_ago = time.time() - 60 * 60
+            os.utime(slow_render, (an_hour_ago, an_hour_ago))
 
             def fake_run(command):
                 if command[0] == "osascript":
@@ -437,7 +443,10 @@ class RendererSelectionTests(unittest.TestCase):
                     emit_pdf=False,
                 )
 
-            self.assertEqual(["notes.txt", "policy.md"], sorted(path.name for path in work_dir.iterdir()))
+            self.assertEqual(
+                sorted(["notes.txt", "policy.md", slow_render.name]),
+                sorted(path.name for path in work_dir.iterdir()),
+            )
 
     def test_macos_render_started_while_another_is_in_word_keeps_that_renders_files(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
