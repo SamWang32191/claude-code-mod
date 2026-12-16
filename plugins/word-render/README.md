@@ -12,7 +12,7 @@ claude plugin install word-render --marketplace SamWang32191/claude-code-mod
 
 ## 出處
 
-改寫自 [f00215a5/word-render](https://github.com/f00215a5/word-render) 的 `e26a5b8`，原作者 derick.chang。原版是給 Codex 用的，要用 Codex 請直接安裝原版。
+改寫自 [f00215a5/word-render](https://github.com/f00215a5/word-render) 的 `e26a5b8`，原作者 derick.chang。這個 commit 在原版的 `agent/secure-word-render-workspace` 分支，還沒合併，比原版的 `main` 新；原版的 codex-skills 用的也是它。原版是給 Codex 用的，要用 Codex 請直接安裝原版。
 
 原版沒有附授權條款，根目錄的 MIT 授權不涵蓋這個資料夾。
 
@@ -25,10 +25,13 @@ claude plugin install word-render --marketplace SamWang32191/claude-code-mod
 
 `render_with_word.ps1` 與它的測試跟原版逐字相同，`codex-word-job-` 這類內部名稱因此保留。
 
-看原版之後改了什麼（在原版的 clone 裡執行）：
+看原版之後有哪些新 commit（在原版的 clone 裡執行，沒有輸出就是沒有新的）：
 
 ```bash
-git diff e26a5b8..origin/main
+git fetch origin
+git log --oneline --remotes=origin --not e26a5b8
 ```
+
+有的話，用 `git diff e26a5b8 <新的 commit>` 看內容。
 
 搬進需要的部分後，更新上面的 commit 與 `plugin.json` 的 `version`。
