@@ -427,6 +427,25 @@ def run_windows_word(
         raise RenderError("Windows Word renderer wrote invalid JSON evidence.") from error
 
 
+# Word can finish a job's PDF after the render stopped waiting for it, and then nothing
+# removes that file.  No render runs for a day, so job files that old belong to none.
+MACOS_STALE_JOB_FILE_SECONDS = 24 * 60 * 60
+
+
+def remove_stale_macos_job_files(work_dir: Path) -> None:
+    cutoff = time.time() - MACOS_STALE_JOB_FILE_SECONDS
+    try:
+        candidates = list(work_dir.glob("codex-word-job-*"))
+    except OSError:
+        return
+    for path in candidates:
+        try:
+            if path.is_file() and path.stat().st_mtime < cutoff:
+                path.unlink()
+        except OSError:
+            pass
+
+
 def run_macos_word(
     capability: WordCapability,
     source_path: Path,
@@ -448,6 +467,7 @@ def run_macos_word(
     output_pdf = output_dir / f"{source_path.stem}.pdf"
     try:
         work_dir.mkdir(parents=True, exist_ok=True)
+        remove_stale_macos_job_files(work_dir)
         shutil.copy2(source_path, working_source)
 
         result = run_command(macos_word_export_command(working_source, working_pdf))
