@@ -290,11 +290,14 @@ class RendererSelectionTests(unittest.TestCase):
     def test_macos_render_keeps_all_word_file_access_in_the_persistent_work_directory(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
-            source = root / "source.docx"
+            # Not .docx, so a copy that always gets a .docx name is caught.
+            source = root / "source.docm"
             source.write_bytes(b"DOCX")
             output = root / "output"
             output.mkdir()
             work_dir = root / "word-render"
+            work_dir.mkdir()
+            (work_dir / "policy.md").write_text("keep", encoding="utf-8")
             commands = []
 
             def fake_run(command):
@@ -326,14 +329,57 @@ class RendererSelectionTests(unittest.TestCase):
 
             working_source = Path(commands[0][-2])
             working_pdf = Path(commands[0][-1])
-            self.assertEqual(work_dir, working_source.parent.parent)
-            self.assertEqual(working_source.parent, working_pdf.parent)
-            self.assertTrue(working_source.parent.name.startswith("codex-word-job-"))
-            self.assertEqual("source.docx", working_source.name)
-            self.assertEqual("source.pdf", working_pdf.name)
+            # Word for Mac asks for access again for every folder it has not seen, but not for
+            # new files in the approved work directory, so Word may only open files directly in it.
+            self.assertEqual(work_dir, working_source.parent)
+            self.assertEqual(work_dir, working_pdf.parent)
+            self.assertTrue(working_source.name.startswith("codex-word-job-"))
+            self.assertEqual(".docm", working_source.suffix)
+            self.assertEqual(f"{working_source.stem}.pdf", working_pdf.name)
             self.assertEqual(output / "source.pdf", Path(evidence["Pdf"]))
             self.assertTrue((output / "source.pdf").is_file())
-            self.assertFalse(working_source.parent.exists())
+            self.assertEqual(["policy.md"], sorted(path.name for path in work_dir.iterdir()))
+
+    def test_macos_render_removes_its_work_files_when_word_export_fails(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source.docx"
+            source.write_bytes(b"DOCX")
+            output = root / "output"
+            output.mkdir()
+            work_dir = root / "word-render"
+            work_dir.mkdir()
+            (work_dir / "policy.md").write_text("keep", encoding="utf-8")
+            files_while_word_ran = []
+
+            def fake_run(command):
+                # Word writes the PDF and then reports failure, so both work files exist.
+                Path(command[-1]).write_bytes(b"PDF")
+                files_while_word_ran.extend(path.name for path in work_dir.iterdir())
+                return subprocess.CompletedProcess(command, 1, "", "Word crashed")
+
+            capability = self.renderer.WordCapability(
+                available=True,
+                backend="word-mac-applescript",
+                version="16.111.2",
+                converter_path="/usr/bin/pdftoppm",
+            )
+            with (
+                patch.object(self.renderer, "macos_word_work_dir", return_value=work_dir),
+                patch.object(self.renderer, "run_command", side_effect=fake_run),
+                self.assertRaisesRegex(self.renderer.RenderError, "Word crashed"),
+            ):
+                self.renderer.run_macos_word(
+                    capability,
+                    source,
+                    output,
+                    dpi=96,
+                    emit_pdf=False,
+                )
+
+            work_files = [name for name in files_while_word_ran if name.startswith("codex-word-job-")]
+            self.assertEqual(2, len(work_files))
+            self.assertEqual(["policy.md"], sorted(path.name for path in work_dir.iterdir()))
 
     def test_macos_render_uses_distinct_work_files_for_different_processes(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -377,8 +423,8 @@ class RendererSelectionTests(unittest.TestCase):
             self.assertEqual(2, len(word_commands))
             self.assertNotEqual(word_commands[0][-2], word_commands[1][-2])
             self.assertNotEqual(word_commands[0][-1], word_commands[1][-1])
-            self.assertEqual(work_dir, Path(word_commands[0][-2]).parent.parent)
-            self.assertEqual(work_dir, Path(word_commands[1][-2]).parent.parent)
+            self.assertEqual(work_dir, Path(word_commands[0][-2]).parent)
+            self.assertEqual(work_dir, Path(word_commands[1][-2]).parent)
 
     def test_linux_always_uses_libreoffice(self):
         """A future Linux Word/Wine detection must not bypass the supported fallback."""

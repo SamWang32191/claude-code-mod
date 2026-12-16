@@ -439,13 +439,15 @@ def run_macos_word(
         raise RenderError("pdftoppm is required for Word for Mac PNG QA.")
 
     work_dir = macos_word_work_dir(work_dir)
-    job_dir = work_dir / f"codex-word-job-{uuid.uuid4().hex}"
-    working_source = job_dir / source_path.name
-    working_pdf = job_dir / f"{source_path.stem}.pdf"
+    # Word for Mac asks for access again for every folder it has not opened before, even
+    # inside an approved one, but not for new files in an approved folder.  So each job
+    # uses uniquely named files directly in the work directory instead of a subdirectory.
+    job_name = f"codex-word-job-{uuid.uuid4().hex}"
+    working_source = work_dir / f"{job_name}{source_path.suffix}"
+    working_pdf = work_dir / f"{job_name}.pdf"
     output_pdf = output_dir / f"{source_path.stem}.pdf"
     try:
         work_dir.mkdir(parents=True, exist_ok=True)
-        job_dir.mkdir()
         shutil.copy2(source_path, working_source)
 
         result = run_command(macos_word_export_command(working_source, working_pdf))
@@ -486,9 +488,9 @@ def run_macos_word(
     except OSError as error:
         raise RenderError(f"Word for Mac work directory failed: {error}") from error
     finally:
-        if job_dir.parent == work_dir:
+        for working_file in (working_source, working_pdf):
             try:
-                shutil.rmtree(job_dir)
+                working_file.unlink(missing_ok=True)
             except OSError:
                 pass
 

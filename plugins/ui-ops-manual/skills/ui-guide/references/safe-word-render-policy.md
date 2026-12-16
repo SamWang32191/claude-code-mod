@@ -4,7 +4,7 @@
 
 ## 固定工作根目錄
 
-本機目前使用者一律使用 `~/.claude/tmp/word-render` 作為 Word 的持久工作根目錄。Windows 與 macOS 都傳入這個路徑；Word 只會開啟根目錄內的暫存副本與 PDF。每次渲染建立並清除一個 job 子目錄，**不可**刪除根目錄本身或其中的政策檔。
+本機目前使用者一律使用 `~/.claude/tmp/word-render` 作為 Word 的持久工作根目錄。Windows 與 macOS 都傳入這個路徑；Word 只會開啟根目錄內的暫存副本與 PDF。每次渲染只清除自己建立的暫存檔：Windows 是一個 job 子目錄；macOS 直接放在根目錄，因為 Word for Mac 對每個新的子目錄都會重新要求授權。**不可**刪除根目錄本身或其中的政策檔。
 
 先以 `render_policy.py get --work-root "~/.claude/tmp/word-render"` 讀取本機偏好。沒有檔案、JSON 損毀、schema 或 scope 不符時，結果均為 `{"mode":"ask"}`，不可推論為已允許 LibreOffice。
 
