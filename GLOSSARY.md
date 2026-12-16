@@ -1,8 +1,22 @@
 # claude-code-mod
 
-自製 Claude Code mod 的合集，每個 mod 調整 Claude 介面的外觀或行為。
+自製的 Claude Code **mod**，以及改寫給 Claude Code 用的 **skill plugin** 合集。
 
 ## Language
+
+### 收錄的東西
+
+**mod**：
+調整 Claude 介面外觀或行為的 plugin。
+_Avoid_: 主題（主題只是 mod 的一種）
+
+**skill plugin**：
+教 Claude 做一件工作的 plugin，不碰介面；目前收錄的都改寫自 **原版**。
+_Avoid_: skill mod、Claude 專用副本
+
+**原版**：
+**skill plugin** 所依據的、別人寫給 Codex 用的 skill。
+_Avoid_: 上游、Codex 版
 
 ### 對話的樣式部位
 

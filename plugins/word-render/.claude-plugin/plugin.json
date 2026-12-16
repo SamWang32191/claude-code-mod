@@ -1,0 +1,10 @@
+{
+  "name": "word-render",
+  "version": "0.1.0",
+  "author": {
+    "name": "derick.chang"
+  },
+  "description": "把 DOCX 渲染成 PDF 與逐頁 PNG：優先用 Microsoft Word，不能用時改走 LibreOffice",
+  "homepage": "https://github.com/SamWang32191/claude-code-mod/tree/main/plugins/word-render",
+  "repository": "https://github.com/SamWang32191/claude-code-mod"
+}

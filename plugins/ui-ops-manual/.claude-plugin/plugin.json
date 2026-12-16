@@ -1,0 +1,13 @@
+{
+  "name": "ui-ops-manual",
+  "version": "0.1.0",
+  "author": {
+    "name": "Derick"
+  },
+  "description": "產製系統 UI 操作說明書：真實截圖、紅框標註、隱碼、DOCX 與獨立交付審核",
+  "homepage": "https://github.com/SamWang32191/claude-code-mod/tree/main/plugins/ui-ops-manual",
+  "repository": "https://github.com/SamWang32191/claude-code-mod",
+  "dependencies": [
+    "word-render"
+  ]
+}

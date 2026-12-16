@@ -4,6 +4,14 @@ This repo overrides plugin-authoring's theme recipe: a mod's colors live in `mod
 
 Mod tests live in `mods/<mod>/tests/` and import only files inside that mod's folder; repo checks live in `tests/`. Done means `bun run test` exits 0.
 
+## Skill plugins
+
+`plugins/<plugin>/` holds skills adapted from another author's Codex skills; each plugin's `README.md` records the upstream commit it is based on, the differences, and the license. Keep files the README calls verbatim byte-identical to upstream, so upstream diffs keep applying.
+
+Ship every change with a bumped `version` in that plugin's `plugin.json`: installed copies stay on their cached version until it changes.
+
+Python tests live in `plugins/<plugin>/skills/<skill>/tests/`, and `bun run test` runs them too.
+
 ## Agent skills
 
 ### Issue tracker

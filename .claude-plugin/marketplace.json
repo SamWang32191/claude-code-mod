@@ -3,7 +3,7 @@
   "owner": {
     "name": "SamWang32191"
   },
-  "description": "自製的 Claude Code mod 合集",
+  "description": "自製的 Claude Code mod，以及改寫給 Claude Code 用的 skill 合集",
   "plugins": [
     {
       "name": "paper-notebook",
@@ -14,6 +14,21 @@
       "name": "chalkboard",
       "source": "./mods/chalkboard",
       "description": "黑板風主題：小時候教室的墨綠黑板，木框、粉筆槽、彩色粉筆"
+    },
+    {
+      "name": "ui-ops-manual",
+      "source": "./plugins/ui-ops-manual",
+      "description": "產製系統 UI 操作說明書：真實截圖、紅框標註、隱碼、DOCX 與獨立交付審核"
+    },
+    {
+      "name": "word-render",
+      "source": "./plugins/word-render",
+      "description": "把 DOCX 渲染成 PDF 與逐頁 PNG：優先用 Microsoft Word，不能用時改走 LibreOffice"
+    },
+    {
+      "name": "ui-diagrams",
+      "source": "./plugins/ui-diagrams",
+      "description": "UI 操作說明書要畫流程圖等圖表時，檢查 draw.io 是否就緒並交給上游 drawio-skill"
     }
   ]
 }
