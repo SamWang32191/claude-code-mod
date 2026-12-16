@@ -51,6 +51,10 @@ LIBREOFFICE_BACKEND = "libreoffice-headless"
 LIBREOFFICE_TIMEOUT_SECONDS = 300.0
 MACOS_PDF_SETTLE_TIMEOUT_SECONDS = 30.0
 MACOS_PDF_SETTLE_POLL_SECONDS = 0.1
+MACOS_JOB_FILE_PREFIX = "codex-word-job-"
+# Word can finish a job's PDF after its render stopped waiting for it, and then nothing
+# removes that file.  No single render takes a day, so job files that old belong to none.
+MACOS_STALE_JOB_FILE_SECONDS = 24 * 60 * 60
 
 
 MACOS_WORD_EXPORT_SCRIPT = r'''on run argv
@@ -427,15 +431,10 @@ def run_windows_word(
         raise RenderError("Windows Word renderer wrote invalid JSON evidence.") from error
 
 
-# Word can finish a job's PDF after the render stopped waiting for it, and then nothing
-# removes that file.  No render runs for a day, so job files that old belong to none.
-MACOS_STALE_JOB_FILE_SECONDS = 24 * 60 * 60
-
-
 def remove_stale_macos_job_files(work_dir: Path) -> None:
     cutoff = time.time() - MACOS_STALE_JOB_FILE_SECONDS
     try:
-        candidates = list(work_dir.glob("codex-word-job-*"))
+        candidates = list(work_dir.glob(f"{MACOS_JOB_FILE_PREFIX}*"))
     except OSError:
         return
     for path in candidates:
@@ -461,14 +460,16 @@ def run_macos_word(
     # Word for Mac asks for access again for every folder it has not opened before, even
     # inside an approved one, but not for new files in an approved folder.  So each job
     # uses uniquely named files directly in the work directory instead of a subdirectory.
-    job_name = f"codex-word-job-{uuid.uuid4().hex}"
+    job_name = f"{MACOS_JOB_FILE_PREFIX}{uuid.uuid4().hex}"
     working_source = work_dir / f"{job_name}{source_path.suffix}"
     working_pdf = work_dir / f"{job_name}.pdf"
     output_pdf = output_dir / f"{source_path.stem}.pdf"
     try:
         work_dir.mkdir(parents=True, exist_ok=True)
         remove_stale_macos_job_files(work_dir)
-        shutil.copy2(source_path, working_source)
+        # copyfile, not copy2: the copy must carry the time it was made, or a source last
+        # edited over a day ago would look stale to a render starting while Word reads it.
+        shutil.copyfile(source_path, working_source)
 
         result = run_command(macos_word_export_command(working_source, working_pdf))
         if result.returncode != 0:

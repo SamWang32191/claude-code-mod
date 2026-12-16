@@ -351,6 +351,9 @@ class RendererSelectionTests(unittest.TestCase):
             work_dir = root / "word-render"
             work_dir.mkdir()
             (work_dir / "policy.md").write_text("keep", encoding="utf-8")
+            # The copy another render, still running, has just handed to Word.
+            other_render = work_dir / "codex-word-job-fedcba9876543210fedcba9876543210.docx"
+            other_render.write_bytes(b"DOCX")
             files_while_word_ran = []
 
             def fake_run(command):
@@ -378,11 +381,18 @@ class RendererSelectionTests(unittest.TestCase):
                     emit_pdf=False,
                 )
 
-            work_files = [name for name in files_while_word_ran if name.startswith("codex-word-job-")]
+            work_files = [
+                name
+                for name in files_while_word_ran
+                if name.startswith("codex-word-job-") and name != other_render.name
+            ]
             self.assertEqual(2, len(work_files))
-            self.assertEqual(["policy.md"], sorted(path.name for path in work_dir.iterdir()))
+            self.assertEqual(
+                sorted([other_render.name, "policy.md"]),
+                sorted(path.name for path in work_dir.iterdir()),
+            )
 
-    def test_macos_render_removes_day_old_job_files_but_not_another_renders_files(self):
+    def test_macos_render_removes_day_old_job_files_left_by_earlier_renders(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
             root = Path(temporary_directory)
             source = root / "source.docx"
@@ -392,14 +402,15 @@ class RendererSelectionTests(unittest.TestCase):
             work_dir = root / "word-render"
             work_dir.mkdir()
             (work_dir / "policy.md").write_text("keep", encoding="utf-8")
+            two_days_ago = time.time() - 2 * 24 * 60 * 60
             # A PDF Word finished two days ago, after its render had stopped waiting for it.
             leftover = work_dir / "codex-word-job-0123456789abcdef0123456789abcdef.pdf"
             leftover.write_bytes(b"PDF")
-            two_days_ago = time.time() - 2 * 24 * 60 * 60
             os.utime(leftover, (two_days_ago, two_days_ago))
-            # The copy another render, still running, has just handed to Word.
-            other_render = work_dir / "codex-word-job-fedcba9876543210fedcba9876543210.docx"
-            other_render.write_bytes(b"DOCX")
+            # Just as old, but not a job file.
+            notes = work_dir / "notes.txt"
+            notes.write_text("keep", encoding="utf-8")
+            os.utime(notes, (two_days_ago, two_days_ago))
 
             def fake_run(command):
                 if command[0] == "osascript":
@@ -426,10 +437,51 @@ class RendererSelectionTests(unittest.TestCase):
                     emit_pdf=False,
                 )
 
-            self.assertEqual(
-                sorted([other_render.name, "policy.md"]),
-                sorted(path.name for path in work_dir.iterdir()),
+            self.assertEqual(["notes.txt", "policy.md"], sorted(path.name for path in work_dir.iterdir()))
+
+    def test_macos_render_started_while_another_is_in_word_keeps_that_renders_files(self):
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            source = root / "source.docx"
+            source.write_bytes(b"DOCX")
+            # A manual last edited two days ago: a copy that kept its time would look day-old.
+            two_days_ago = time.time() - 2 * 24 * 60 * 60
+            os.utime(source, (two_days_ago, two_days_ago))
+            work_dir = root / "word-render"
+            capability = self.renderer.WordCapability(
+                available=True,
+                backend="word-mac-applescript",
+                version="16.111.2",
+                converter_path="/usr/bin/pdftoppm",
             )
+            second_render_started = []
+            first_copy_kept = []
+
+            def render(output_name):
+                output = root / output_name
+                output.mkdir()
+                self.renderer.run_macos_word(capability, source, output, dpi=96, emit_pdf=False)
+
+            def fake_run(command):
+                if command[0] == "osascript":
+                    if not second_render_started:
+                        # While Word works on the first copy, a second render starts.
+                        second_render_started.append(True)
+                        first_copy = Path(command[-2])
+                        render("output-second")
+                        first_copy_kept.append(first_copy.exists())
+                    Path(command[-1]).write_bytes(b"PDF")
+                else:
+                    Path(f"{command[-1]}-1.png").write_bytes(b"PNG")
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+            with (
+                patch.object(self.renderer, "macos_word_work_dir", return_value=work_dir),
+                patch.object(self.renderer, "run_command", side_effect=fake_run),
+            ):
+                render("output-first")
+
+            self.assertEqual([True], first_copy_kept)
 
     def test_macos_render_uses_distinct_work_files_for_different_processes(self):
         with tempfile.TemporaryDirectory() as temporary_directory:
