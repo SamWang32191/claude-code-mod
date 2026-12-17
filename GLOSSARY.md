@@ -28,6 +28,10 @@ _Avoid_: 回覆文字、正文
 paper-notebook 主題裡使用者自己的訊息，畫成略微傾斜的便利貼；裡面的文字屬於 **內文**。
 _Avoid_: 使用者泡泡、user bubble
 
+**紙片**：
+rainy-window 主題裡使用者自己的訊息，畫成擺正的暖米色紙片；裡面的文字屬於 **內文**。跟 paper-notebook 的 **便利貼** 是不同的東西。
+_Avoid_: 便條、便利貼、user bubble
+
 **工具區塊**：
 對話裡一次工具呼叫所佔的那一列。
 _Avoid_: 工具列、tool row
