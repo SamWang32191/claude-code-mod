@@ -1,8 +1,8 @@
 import type { ThemeResult, ThemeSetArgs } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
-// 和 paper-notebook 的同名測試是同一組性質：兩個 mod 的 session.start 是同一套寫法，
-// 測試又不能 import mod 資料夾以外的檔案，所以各留一份。改一邊時兩邊一起改。
+// 和 paper-notebook、rainy-window 的同名測試是同一組性質：三個 mod 的 session.start 是同一套寫法，
+// 測試又不能 import mod 資料夾以外的檔案，所以各留一份。改一份時三份一起改。
 //
 // 歷來修過的狀態列 bug，改寫成「$.theme.set 不管回什麼都成立」的性質，窮舉每一種結果：
 //

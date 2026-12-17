@@ -1,0 +1,336 @@
+// 雨窗的場景：一張固定的 SVG，載入 mod 時組好一次，之後都用同一個字串。
+//
+// 由遠到近五層：夜空 → 失焦的城市燈光 → 把中間壓暗的一層 → 玻璃上的霧 → 水珠。
+//
+// 怎麼適應各種視窗：根元素沒有 viewBox，大小就是視窗本身。
+// - 城市和細水珠畫在 1600×1000 的畫布上，靠右下角對齊、放大到蓋滿，窄窗看到的是右下那一塊。
+// - 壓暗、遮罩和大顆的水珠用百分比定位，所以不管多寬，中間都是乾淨的。
+
+/** 城市和細水珠的畫布：靠右下角對齊，蓋滿整個視窗。 */
+const CANVAS = 'width="100%" height="100%" viewBox="0 0 1600 1000" preserveAspectRatio="xMaxYMax slice"'
+
+/** 固定種子的亂數：水珠看起來是隨手灑的，但每次算出來都一樣。 */
+function seeded(seed: number): () => number {
+  let state = seed
+
+  return () => {
+    state = (state * 1103515245 + 12345) % 2 ** 31
+    return state / 2 ** 31
+  }
+}
+
+// ── 城市 ──────────────────────────────────────────────
+
+const LIGHTS = {
+  amber: '#f2a14a',
+  warm: '#ffd9a0',
+  red: '#e8574d',
+  teal: '#58b8b4',
+  blue: '#7fa6dc',
+  violet: '#a583d8',
+} as const
+
+type Light = keyof typeof LIGHTS
+
+/** 失焦的光點：[顏色, x, y, 半徑, 亮度]，座標在 1600×1000 的畫布上。 */
+const BOKEH: readonly (readonly [Light, number, number, number, number])[] = [
+  // 右側：近的街燈和招牌，由下往上越來越稀
+  ['amber', 1508, 742, 58, 0.75],
+  ['warm', 1418, 806, 40, 0.7],
+  ['amber', 1562, 596, 46, 0.6],
+  ['red', 1452, 664, 34, 0.55],
+  ['teal', 1576, 846, 44, 0.5],
+  ['violet', 1366, 716, 30, 0.45],
+  ['warm', 1530, 468, 32, 0.45],
+  ['blue', 1466, 540, 26, 0.4],
+  ['amber', 1588, 352, 36, 0.36],
+  ['teal', 1500, 380, 20, 0.3],
+  ['red', 1556, 250, 18, 0.28],
+  ['warm', 1588, 148, 24, 0.2],
+  // 下緣：一路往左延伸的車燈，越左越小越暗
+  ['amber', 1330, 892, 46, 0.7],
+  ['red', 1254, 930, 34, 0.65],
+  ['red', 1196, 918, 30, 0.6],
+  ['warm', 1462, 930, 50, 0.7],
+  ['warm', 1120, 894, 30, 0.55],
+  ['amber', 1052, 946, 40, 0.55],
+  ['blue', 1004, 880, 22, 0.4],
+  ['teal', 936, 926, 28, 0.42],
+  ['warm', 868, 956, 32, 0.46],
+  ['amber', 800, 904, 24, 0.42],
+  ['red', 728, 948, 24, 0.42],
+  ['red', 676, 940, 20, 0.38],
+  ['amber', 596, 958, 28, 0.38],
+  ['violet', 528, 914, 18, 0.28],
+  ['warm', 450, 952, 22, 0.32],
+  ['blue', 372, 930, 18, 0.24],
+  ['amber', 290, 964, 24, 0.28],
+  ['warm', 196, 944, 16, 0.2],
+  ['amber', 96, 966, 20, 0.22],
+]
+
+/** 遠處大樓的剪影：[x, 樓頂 y, 寬]。 */
+const TOWERS: readonly (readonly [number, number, number])[] = [
+  [-20, 850, 130], [130, 800, 90], [240, 872, 130], [390, 826, 80], [490, 868, 140],
+  [650, 812, 90], [760, 856, 120], [900, 770, 92], [1010, 826, 110], [1140, 720, 96],
+  [1252, 640, 110], [1376, 480, 104], [1494, 330, 130],
+]
+
+const gradientsOfLights = Object.entries(LIGHTS)
+  .map(
+    ([name, color]) => `
+    <radialGradient id="${name}">
+      <stop offset="0" stop-color="${color}" stop-opacity="0.5"/>
+      <stop offset="0.8" stop-color="${color}" stop-opacity="0.62"/>
+      <stop offset="0.92" stop-color="${color}" stop-opacity="0.8"/>
+      <stop offset="1" stop-color="${color}" stop-opacity="0"/>
+    </radialGradient>`,
+  )
+  .join('')
+
+const bokeh = BOKEH.map(([light, x, y, r, o]) => `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#${light})" opacity="${o}"/>`).join('\n      ')
+
+const towers = TOWERS.map(([x, top, width]) => `M${x} 1000V${top}h${width}V1000Z`).join('')
+
+/** 更遠的小光點：沿著樓群散開，越靠右下越多；一種顏色一條路徑，圓頭筆畫糊掉就是小光斑。 */
+const sparks = (['amber', 'warm', 'red', 'blue'] as const)
+  .map((light, i) => {
+    const random = seeded(23 + i * 4)
+    let d = ''
+
+    for (let n = 0; n < [46, 40, 16, 14][i]!; n += 1) {
+      const x = Math.round(1600 * random() ** 0.62)
+      const reach = 70 + 520 * (x / 1600) ** 5
+      d += `M${x} ${Math.round(985 - random() * reach)}h0`
+    }
+
+    return `<path d="${d}" stroke="${LIGHTS[light]}" stroke-width="${[13, 9, 11, 8][i]}"/>`
+  })
+  .join('\n      ')
+
+// ── 玻璃上的細水珠 ────────────────────────────────────
+
+/** 一條路徑裝幾百顆細水珠：每顆是長度 0 的線，靠圓頭筆畫畫成圓點。 */
+function mist(seed: number, count: number): string {
+  const random = seeded(seed)
+  let d = ''
+
+  for (let i = 0; i < count; i += 1) {
+    d += `M${Math.round(random() * 1600)} ${Math.round(random() * 1000)}h0`
+  }
+
+  return d
+}
+
+const MIST = [
+  { id: 'mist-s', size: 2.4, d: mist(3, 760) },
+  { id: 'mist-m', size: 4.2, d: mist(5, 340) },
+  { id: 'mist-l', size: 6.6, d: mist(8, 130) },
+]
+
+const mistDefs = MIST.map(({ id, d }) => `<path id="${id}" d="${d}"/>`).join('\n    ')
+
+// 每一批畫兩次：一次是水珠本身，一次是左上角偏一點的亮點。
+const mistLayers = MIST.map(
+  ({ id, size }) =>
+    `<use href="#${id}" stroke="#a9bdd4" stroke-opacity="0.3" stroke-width="${size}"/>` +
+    `<use href="#${id}" x="${-size * 0.18}" y="${-size * 0.2}" stroke="#e6f0fa" stroke-opacity="0.6" stroke-width="${(size * 0.36).toFixed(1)}"/>`,
+).join('\n      ')
+
+// ── 大顆的水珠 ────────────────────────────────────────
+
+/** 水珠的外形，中心在原點、半徑大約 10。 */
+const SHAPES = {
+  round: 'M0 -9.6C5.6 -9.8 9.6 -5.4 9.5 0.3C9.4 6 5.4 10.2 -0.2 10.1C-5.8 10 -9.6 5.8 -9.5 0.1C-9.4 -5.4 -5.4 -9.4 0 -9.6Z',
+  squat: 'M-1 -8.2C4.2 -9.4 10.8 -6 10.9 -0.4C11 5.6 6.6 8.8 0.6 9C-5.6 9.2 -10.8 6.2 -10.6 0.6C-10.4 -4.4 -6 -7.2 -1 -8.2Z',
+  tall: 'M0.2 -14C3.6 -13 5.4 -7.6 7.2 -2.6C9.4 3.6 7 10.8 0 10.9C-7 11 -9.2 3.8 -7.2 -2.4C-5.6 -7.4 -3.4 -13.2 0.2 -14Z',
+} as const
+
+type Shape = keyof typeof SHAPES
+
+/** 玻璃上一顆不動的水珠：[外形, 映著的光, x%, y%, 大小]。 */
+type Drop = readonly [Shape, 'cool' | 'glow', number, number, number]
+
+/** 畫一顆水珠：暗的上緣、映著燈光的下緣，再點一個高光。 */
+const dropDefs = (Object.keys(SHAPES) as Shape[])
+  .flatMap(shape =>
+    (['cool', 'glow'] as const).map(
+      tone =>
+        `<g id="${shape}-${tone}"><path d="${SHAPES[shape]}" fill="url(#lens-${tone})" stroke="url(#rim-${tone})" stroke-width="0.7"/>` +
+        `<ellipse cx="-3.2" cy="-4.4" rx="2" ry="1.3" transform="rotate(-35 -3.2 -4.4)" fill="#f4f9ff" opacity="0.75"/></g>`,
+    ),
+  )
+  .join('\n    ')
+
+const dropAt = ([shape, tone, x, y, size]: Drop) =>
+  `<svg x="${x}%" y="${y}%" overflow="visible"><use href="#${shape}-${tone}" transform="scale(${size})"/></svg>`
+
+/** 中間的文字區只有這幾顆，小而淡。 */
+const CALM_DROPS: readonly Drop[] = [
+  ['round', 'cool', 34, 17, 0.45],
+  ['squat', 'cool', 58, 31, 0.5],
+  ['round', 'cool', 43, 56, 0.4],
+  ['round', 'cool', 27, 70, 0.45],
+]
+
+/** 一顆正往下滑的水珠和它身後的水痕；原點在水珠中心，水痕往上長 `trail` 點。 */
+type Runner = { x: number; y: number; size: number; trail: number; tone: 'cool' | 'glow' }
+
+/** 滑過的水珠。靜止時就停在這裡：水痕和水珠都完整，單看這一格也成立。 */
+const RUNNERS: readonly Runner[] = [
+  { x: 85.6, y: 47, size: 1.25, trail: 230, tone: 'glow' },
+  { x: 91, y: 70, size: 1.5, trail: 330, tone: 'glow' },
+  { x: 96.4, y: 33, size: 1.1, trail: 210, tone: 'cool' },
+  { x: 89, y: 19, size: 0.9, trail: 130, tone: 'cool' },
+  { x: 73.5, y: 88, size: 1.1, trail: 130, tone: 'glow' },
+  { x: 3.2, y: 78, size: 0.9, trail: 120, tone: 'cool' },
+]
+
+/** 右側和下緣的水珠，加上零星幾顆在左邊和上緣。 */
+const EDGE_DROPS: readonly Drop[] = (() => {
+  const random = seeded(42)
+  const shapes: readonly Shape[] = ['round', 'squat', 'round', 'tall']
+  const drops: Drop[] = []
+  const add = (x: number, y: number, size: number) => {
+    // 太擠就跳過：真的水珠碰在一起會併成一顆，不會疊著。
+    if (drops.some(([, , dx, dy, other]) => Math.hypot((x - dx) * 1.3, y - dy) < (size + other) * 2.1)) return
+    // 也不擋在滑過的水珠前面。
+    if (RUNNERS.some(r => Math.hypot((x - r.x) * 1.3, y - r.y) < (size + r.size) * 2.1)) return
+
+    const shape = shapes[Math.floor(random() * shapes.length)]!
+    const tone = y > 45 && random() < 0.6 ? 'glow' : 'cool'
+    drops.push([shape, tone, Number(x.toFixed(1)), Number(y.toFixed(1)), Number(size.toFixed(2))])
+  }
+
+  // 越小的越多：取平方，大顆的就少。
+  const size = (max: number) => 0.35 + random() ** 2 * max
+  for (let i = 0; i < 60; i += 1) add(100 - random() ** 1.4 * 22, random() * 100, size(1))
+  for (let i = 0; i < 46; i += 1) add(random() * 80, 100 - random() ** 1.4 * 17, size(0.8))
+  for (let i = 0; i < 10; i += 1) add(random() * 78, random() * 9, size(0.4))
+  for (let i = 0; i < 9; i += 1) add(random() * 6, 48 + random() * 36, size(0.5))
+
+  return drops
+})()
+
+/** 畫一顆滑過的水珠：水痕、斷在水痕裡的小水珠、水珠本身，包在同一個 `runner` 群組裡。 */
+function runner({ x, y, size, trail, tone }: Runner, index: number): string {
+  const random = seeded(61 + index * 17)
+  const w = 3.6 * size
+  // 水痕左右微微擺動，底端收在水珠裡面。
+  const sway = (random() - 0.5) * 14
+  const [upper, lower, end] = [-trail * 0.68, -trail * 0.32, -5 * size].map(n => Math.round(n)) as [number, number, number]
+  const front = `C${(sway + w * 0.6).toFixed(1)} ${upper} ${(-sway * 0.7 + w).toFixed(1)} ${lower} ${w.toFixed(1)} ${end}`
+  const back = `C${(-sway * 0.7 - w).toFixed(1)} ${lower} ${(sway - w * 0.6).toFixed(1)} ${upper} 0 ${-trail}Z`
+
+  // 斷在水痕裡的小水珠，間隔和大小都不一。
+  let beads = ''
+  for (let at = 0.16 + random() * 0.1; at < 0.97; at += 0.07 + random() * 0.2) {
+    // 水痕中線（貝茲曲線）在這個高度的位置。
+    const t = 1 - at
+    const cx = 3 * t * at * sway * (at - 0.7 * t)
+    beads += `<circle cx="${cx.toFixed(1)}" cy="${Math.round(-trail * at)}" r="${((0.6 + random() * 1.1) * size).toFixed(1)}"/>`
+  }
+
+  return `<svg x="${x}%" y="${y}%" overflow="visible"><g class="runner">
+      <path d="M0 ${-trail}${front}H${(-w).toFixed(1)}${back}" fill="url(#trail)"/>
+      <g fill="#cfdded" opacity="0.5">${beads}</g>
+      <use href="#tall-${tone}" transform="scale(${size})"/>
+    </g></svg>`
+}
+
+// ── 整張場景 ──────────────────────────────────────────
+
+export const RAINY_WINDOW = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0e1622"/>
+      <stop offset="0.55" stop-color="#152131"/>
+      <stop offset="1" stop-color="#22303f"/>
+    </linearGradient>${gradientsOfLights}
+    <radialGradient id="haze">
+      <stop offset="0" stop-color="#e59a52" stop-opacity="0.42"/>
+      <stop offset="0.5" stop-color="#b9774a" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#b9774a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="calm" cx="0.42" cy="0.4" r="0.62">
+      <stop offset="0" stop-color="#121a26" stop-opacity="0.92"/>
+      <stop offset="0.6" stop-color="#121a26" stop-opacity="0.78"/>
+      <stop offset="1" stop-color="#121a26" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="clear" cx="0.42" cy="0.4" r="0.66">
+      <stop offset="0.5" stop-color="#000000"/>
+      <stop offset="1" stop-color="#ffffff"/>
+    </radialGradient>
+    <mask id="edges"><rect width="100%" height="100%" fill="url(#clear)"/></mask>
+    <filter id="far" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="11"/></filter>
+    <filter id="near" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="2.2"/></filter>
+    <filter id="fog" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.0035 0.0045" numOctaves="2" seed="6"/>
+      <feColorMatrix type="matrix" values="0 0 0 0 0.66  0 0 0 0 0.75  0 0 0 0 0.86  1.5 0 0 0 -0.5"/>
+    </filter>
+    <linearGradient id="lens-cool" x1="0.4" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#070c14" stop-opacity="0.72"/>
+      <stop offset="0.55" stop-color="#2c3d54" stop-opacity="0.5"/>
+      <stop offset="1" stop-color="#a9c2dc" stop-opacity="0.72"/>
+    </linearGradient>
+    <linearGradient id="lens-glow" x1="0.4" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#0b0d14" stop-opacity="0.74"/>
+      <stop offset="0.5" stop-color="#4d3f3c" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#ffc27a" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="rim-cool" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ea6c0" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#dfeaf6" stop-opacity="0.7"/>
+    </linearGradient>
+    <linearGradient id="rim-glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8ea6c0" stop-opacity="0.12"/>
+      <stop offset="1" stop-color="#ffe2b8" stop-opacity="0.8"/>
+    </linearGradient>
+    <linearGradient id="trail" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#b4c8de" stop-opacity="0"/>
+      <stop offset="1" stop-color="#b4c8de" stop-opacity="0.2"/>
+    </linearGradient>
+    ${dropDefs}
+    ${mistDefs}
+  </defs>
+
+  <!-- 夜空 -->
+  <rect width="100%" height="100%" fill="url(#night)"/>
+
+  <!-- 窗外失焦的城市 -->
+  <svg ${CANVAS}>
+    <path d="${towers}" fill="#0b121c" opacity="0.62" filter="url(#far)"/>
+    <ellipse cx="1480" cy="820" rx="520" ry="420" fill="url(#haze)"/>
+    <ellipse cx="900" cy="1010" rx="900" ry="190" fill="url(#haze)"/>
+    <g filter="url(#near)" fill="none" stroke-linecap="round" opacity="0.5">
+      ${sparks}
+    </g>
+    <g filter="url(#near)">
+      ${bokeh}
+    </g>
+  </svg>
+
+  <!-- 中間壓暗，留給文字 -->
+  <rect width="100%" height="100%" fill="url(#calm)"/>
+
+  <!-- 玻璃上的霧和細水珠 -->
+  <rect width="100%" height="100%" filter="url(#fog)" opacity="0.07"/>
+  <g mask="url(#edges)">
+    <svg ${CANVAS} fill="none" stroke-linecap="round">
+      ${mistLayers}
+    </svg>
+  </g>
+
+  <!-- 大顆的水珠 -->
+  <g opacity="0.6">
+    ${CALM_DROPS.map(dropAt).join('\n    ')}
+  </g>
+  <g>
+    ${EDGE_DROPS.map(dropAt).join('\n    ')}
+  </g>
+
+  <!-- 滑過的水珠和水痕 -->
+  <g>
+    ${RUNNERS.map(runner).join('\n    ')}
+  </g>
+</svg>`
