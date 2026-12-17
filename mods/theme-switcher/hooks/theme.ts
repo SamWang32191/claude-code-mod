@@ -14,6 +14,13 @@ export type Theme = {
   scene?: {
     /** 跟 backdrop.scene 同一個名字，不能和別的主題重複。 */
     name: string
-    draw: (at: { surface: 'desktop' | 'mobile' }) => SvgProps
+    draw: (at: SceneMoment) => SvgProps
   }
+}
+
+/** 畫場景時知道的事。 */
+export type SceneMoment = {
+  surface: 'desktop' | 'mobile'
+  /** 這個主題上次套用的時間，給會隨日期變的場景用；還沒套用過就沒有，場景照樣要畫得出來。 */
+  appliedAt: Date | undefined
 }

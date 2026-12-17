@@ -1,4 +1,4 @@
-import { type Engine, expect, mock, test } from 'claude-code/testing'
+import { type Engine, expect, test } from 'claude-code/testing'
 
 import { engineOn, start } from './engine.js'
 import { outlinesOf, overlaps, type Part, partsOf, type Size } from './geometry.js'
@@ -55,8 +55,7 @@ test('桌面和手機都畫得出雨窗，而且是同一張', async $ => {
 })
 
 test('不管什麼時候畫、session 開始了沒，都是同一張場景', async ($, on) => {
-  const clock = mock.clock(on, { now: new Date(2026, 0, 1, 3).getTime() })
-  engineOn(on)
+  const { clock } = engineOn(on, new Date(2026, 0, 1, 3))
 
   const first = await drawOn($, 'desktop')
   expect(first).toBeDefined()

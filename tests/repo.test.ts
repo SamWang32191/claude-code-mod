@@ -31,7 +31,7 @@ describe('事先算好的顏色', () => {
     const found = palettes().filter(({ mod }) => mod === 'theme-switcher')
 
     expect(found.map(({ name, source, file }) => [name, relative(MODS, source), relative(MODS, file)])).toEqual(
-      ['paper-notebook', 'rainy-window'].map(theme => [
+      ['chalkboard', 'paper-notebook', 'rainy-window'].map(theme => [
         `theme-switcher/${theme}`,
         `theme-switcher/palettes/${theme}.ts`,
         `theme-switcher/hooks/themes/${theme}/colors.gen.ts`,

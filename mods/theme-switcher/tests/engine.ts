@@ -1,5 +1,5 @@
 import type { CommandSpec, On, RenderSurface, ThemeResult, ThemeSetArgs, UiOpenResult } from 'claude-code'
-import type { Engine } from 'claude-code/testing'
+import { type Engine, mock } from 'claude-code/testing'
 
 /** $.theme.set 一次呼叫的結果。refused 是直接丟錯，例如舊版 app 不認得 style。 */
 export type Outcome = 'drawn' | 'waiting' | 'lost' | 'refused'
@@ -25,8 +25,12 @@ function answer(outcome: Exclude<Outcome, 'refused'>, reason: string): ThemeResu
   }
 }
 
-/** 站在 mod 底下的引擎：記下 mod 送出的東西，$.theme.set 照 `plan` 排好的結果回答（沒排就是畫出來了）。 */
-export function engineOn(on: On) {
+/**
+ * 站在 mod 底下的引擎：記下 mod 送出的東西，$.theme.set 照 `plan` 排好的結果回答（沒排就是畫出來了）。
+ * 時鐘從 `now` 開始，之後只能往後撥。
+ */
+export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
+  const clock = mock.clock(on, { now: now.getTime() })
   const sets: ThemeSetArgs[] = []
   const status: (string | undefined)[] = []
   const commands: CommandSpec[] = []
@@ -35,6 +39,8 @@ export function engineOn(on: On) {
     surfaces: RenderSurface[]
     register?: { deny: string }
     open: () => { value: UiOpenResult } | { deny: string }
+    /** $.theme.set 收到主題、還沒回答前做的事，例如 app 這時就來要場景。 */
+    whileSetting?: () => Promise<void>
   } = {
     surfaces: ['desktop'],
     open: () => ({ value: { isPlaced: true } }),
@@ -44,8 +50,9 @@ export function engineOn(on: On) {
   // 固定種子的亂數：原因的字每次都不同，失敗時又能重現。
   let state = 20261204
 
-  on('theme.set', (_, e) => {
+  on('theme.set', async (_, e) => {
     sets.push(e)
+    await world.whileSetting?.()
     const { outcome, reason } = pending.shift() ?? { outcome: 'drawn', reason: '' }
 
     // 引擎拒絕這次呼叫：mod 的 $.theme.set 會帶著原因 reject。
@@ -72,6 +79,8 @@ export function engineOn(on: On) {
   on('session.attach', (_, e) => ({ clientId: e.clientId }))
 
   return {
+    /** 現在時間，測試可以往後撥。 */
+    clock,
     /** mod 送出的每一個主題。 */
     sets,
     /** 狀態列寫過的每一句。 */

@@ -7,6 +7,7 @@ import { ATTEMPTS, engineOn, isStored, look, start } from './engine.js'
 const NAMES = [
   ['rainy-window', '雨窗'],
   ['paper-notebook', '紙本筆記'],
+  ['chalkboard', '黑板'],
 ] as const
 
 test('/look 立即執行，不用等 Claude 回覆完', async ($, on) => {

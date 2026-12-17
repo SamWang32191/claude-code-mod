@@ -8,6 +8,7 @@ const PLUGIN = 'theme-switcher'
 const COMMAND = 'look'
 const PANE = 'look'
 const CHOICE = { plugin: 'theme-switcher', key: 'choice' } as const
+const APPLIED_AT = { plugin: 'theme-switcher', key: 'appliedAt' } as const
 
 const APP_ONLY = '主題只在 Claude 桌面和手機 app 顯示。'
 
@@ -37,6 +38,11 @@ async function chosen($: EngineInterface): Promise<Theme> {
  * 連這個也被拒，就當作主題沒存起來，原因一樣從回傳值和狀態列說出來，不往外丟。
  */
 async function apply($: EngineInterface, theme: Theme): Promise<ThemeResult> {
+  // 先記下時間再送：主題一設上 app 就會來要場景，不等這裡收到結果。
+  const at = { ...APPLIED_AT, id: theme.name }
+  const { value: before } = await $.state.get(at)
+  const { version } = await $.state.set(at, await $.clock.now())
+
   const set: ThemeResult = await $.theme
     .set({ ...theme.ground, style: theme.style })
     .catch(async (error: unknown) => {
@@ -47,6 +53,11 @@ async function apply($: EngineInterface, theme: Theme): Promise<ThemeResult> {
 
   // 只有主題沒存起來才把原因放上狀態列；其他情況一律清掉，免得之前留下的舊訊息還掛著。
   $.ui.status(isStored(set) ? undefined : set.reason)
+
+  // 沒設上的話，畫面上還是上一次的場景，時間也還給它；這段時間又套用過一次就不動。
+  if (!isStored(set) && before !== undefined) {
+    await $.state.set(at, before, { ifVersion: version })
+  }
 
   return set
 }
@@ -135,15 +146,16 @@ export const register: Register = on => {
   })
 
   // e.props 說的就是現在生效的背景，照它找場景；改看記住的選擇，會在主題剛換、選擇還沒記下時對不上。
-  on('ui.render', { component: 'Backdrop' }, ($, e, next) => {
-    const scene = e.props.plugin === PLUGIN ? THEMES.find(theme => theme.scene?.name === e.props.scene)?.scene : undefined
+  on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
+    const theme = e.props.plugin === PLUGIN ? THEMES.find(({ scene }) => scene?.name === e.props.scene) : undefined
 
-    if (scene === undefined || (e.surface !== 'desktop' && e.surface !== 'mobile')) {
+    if (theme?.scene === undefined || (e.surface !== 'desktop' && e.surface !== 'mobile')) {
       return next(e)
     }
 
     const { Svg } = $.ui.resolve(e)
+    const { value: appliedAt } = await $.state.get({ ...APPLIED_AT, id: theme.name })
 
-    return <Svg {...scene.draw({ surface: e.surface })} />
+    return <Svg {...theme.scene.draw({ surface: e.surface, appliedAt: appliedAt === undefined ? undefined : new Date(appliedAt) })} />
   })
 }
