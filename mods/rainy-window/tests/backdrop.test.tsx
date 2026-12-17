@@ -1,5 +1,7 @@
 import { type Engine, expect, mock, test } from 'claude-code/testing'
 
+import { outlinesOf, overlaps, type Part, partsOf, type Size } from './geometry.js'
+
 const SCENE = 'rainy-window-night'
 
 const BACKDROP = {
@@ -8,17 +10,24 @@ const BACKDROP = {
   props: { scene: SCENE, plugin: 'rainy-window', glass: { blur: 0, opacity: 0 } },
 } as const
 
-/** 引擎收下的場景原始碼；不合規定的話 mount 會拒絕或找不到 Svg。 */
-async function drawOn($: Engine, surface: 'desktop' | 'mobile') {
+const PHONE: Size = { width: 390, height: 844 }
+const DESKTOP: Size = { width: 1440, height: 900 }
+
+const label = ({ width, height }: Size) => `${width}x${height}`
+
+/** 引擎收下的場景；不合規定的話 mount 會拒絕或找不到 Svg。 */
+async function sceneOn($: Engine, surface: 'desktop' | 'mobile') {
   const ui = await $.ui.mount({ ...BACKDROP, surface })
   const svg = await ui.find({ type: 'Svg' })
   await ui.unmount()
 
-  return svg?.props.source as string | undefined
+  return svg?.props
 }
 
-/** 標記裡的一個元件：自己的屬性，和包著它的每一層的屬性（由外到內）。 */
-type Part = { attributes: Record<string, string>; around: Record<string, string>[] }
+/** 場景的原始碼。 */
+async function drawOn($: Engine, surface: 'desktop' | 'mobile') {
+  return (await sceneOn($, surface))?.source as string | undefined
+}
 
 /** 場景裡每個套了 CSS 動畫的元件，連同它的動畫名稱。 */
 function movingParts(source: string): (Part & { animation: string })[] {
@@ -35,24 +44,6 @@ function movingParts(source: string): (Part & { animation: string })[] {
 
 function styleOf(source: string): string {
   return [...source.matchAll(/<style>([^]*?)<\/style>/g)].map(m => m[1]).join('\n')
-}
-
-function partsOf(source: string): Part[] {
-  const parts: Part[] = []
-  const open: Record<string, string>[] = []
-
-  for (const [, closing, , rest, selfClosing] of source.matchAll(/<(\/?)([a-zA-Z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g)) {
-    if (closing) {
-      open.pop()
-      continue
-    }
-
-    const attributes = Object.fromEntries([...rest!.matchAll(/([\w:-]+)="([^"]*)"/g)].map(m => [m[1]!, m[2]!]))
-    parts.push({ attributes, around: [...open] })
-    if (!selfClosing) open.push(attributes)
-  }
-
-  return parts
 }
 
 test('桌面和手機都畫得出雨窗，而且是同一張', async $ => {
@@ -99,6 +90,11 @@ test('場景有動畫：有元件會一直往下滑', async $ => {
   expect(sliding.length).toBeGreaterThan(0)
 })
 
+// 沒有這個標示，desktop 會把場景當成一張圖，裡面的 CSS 動畫不保證會播。
+test('桌面把場景放進能播動畫的框', async $ => {
+  expect((await sceneOn($, 'desktop'))?.isInteractive).toBe(true)
+})
+
 // 開啟「減少動態」時，desktop 拿掉動畫、照標記直接畫，所以標記本身要是完整的靜止畫面。
 test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而且看得見', async $ => {
   const source = (await drawOn($, 'desktop'))!
@@ -111,13 +107,22 @@ test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而�
     for (const layer of around) {
       expect(Number(layer.opacity ?? 1), animation).toBeGreaterThan(0)
     }
+  }
 
-    // 位置由最靠近的 <svg x y> 決定，落在視窗裡。
-    const place = around.findLast(layer => layer.x !== undefined && layer.y !== undefined)
-    for (const at of [place?.x, place?.y]) {
-      expect(at, animation).toMatch(/^[\d.]+%$/)
-      expect(parseFloat(at!), animation).toBeGreaterThanOrEqual(0)
-      expect(parseFloat(at!), animation).toBeLessThanOrEqual(100)
+  // 每一層的 x、y、transform 都算進去後，水珠和水痕整個都在視窗裡。
+  for (const size of [PHONE, DESKTOP]) {
+    const outlines = outlinesOf(source, size)
+
+    for (const { animation, attributes } of moving) {
+      const drawn = outlines.filter(({ layers }) => layers.some(layer => layer.class === attributes.class))
+      expect(drawn.length, animation).toBeGreaterThan(0)
+
+      for (const { bounds } of drawn) {
+        const where = `${animation} 在 ${label(size)}`
+        expect(Math.min(bounds.left, bounds.top), where).toBeGreaterThanOrEqual(0)
+        expect(bounds.right, where).toBeLessThanOrEqual(size.width)
+        expect(bounds.bottom, where).toBeLessThanOrEqual(size.height)
+      }
     }
   }
 
@@ -125,6 +130,37 @@ test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而�
   const rules = styleOf(source).replace(/@keyframes [\w-]+\s*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '')
   for (const [, declarations] of rules.matchAll(/\{([^}]*)\}/g)) {
     expect(declarations).toMatch(/^\s*animation:[^;]*;?\s*$/)
+  }
+})
+
+// 水珠的位置跟著視窗縮放、大小不變，所以窄窗最擠；中間和更寬的大小也各看幾個。
+// 細霧和斷在水痕裡的小水珠是裝飾，不算。
+test('靜止時大顆的水珠和水痕互不重疊', async $ => {
+  const source = (await drawOn($, 'desktop'))!
+  const sizes: Size[] = [
+    PHONE,
+    DESKTOP,
+    { width: 360, height: 667 },
+    { width: 844, height: 390 },
+    { width: 768, height: 1024 },
+    { width: 1024, height: 700 },
+    { width: 3440, height: 1440 },
+  ]
+
+  for (const size of sizes) {
+    const outlines = outlinesOf(source, size)
+    const isTrail = ({ layers }: (typeof outlines)[number]) => layers.at(-1)!.fill === 'url(#trail)'
+    expect(outlines.filter(isTrail).length, label(size)).toBeGreaterThan(0)
+    expect(outlines.filter(o => !isTrail(o)).length, label(size)).toBeGreaterThan(1)
+
+    // 一顆滑過的水珠和它自己的水痕本來就連在一起，不比。
+    const collisions = outlines.flatMap((a, i) =>
+      outlines
+        .slice(i + 1)
+        .filter(b => a.place !== b.place && overlaps(a, b))
+        .map(b => `(${a.place.x}, ${a.place.y}) 和 (${b.place.x}, ${b.place.y})`),
+    )
+    expect(collisions, label(size)).toEqual([])
   }
 })
 

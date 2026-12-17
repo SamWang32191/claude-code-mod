@@ -96,20 +96,25 @@ const bokeh = BOKEH.map(([light, x, y, r, o]) => `<circle cx="${x}" cy="${y}" r=
 const towers = TOWERS.map(([x, top, width]) => `M${x} 1000V${top}h${width}V1000Z`).join('')
 
 /** 更遠的小光點：沿著樓群散開，越靠右下越多；一種顏色一條路徑，圓頭筆畫糊掉就是小光斑。 */
-const sparks = (['amber', 'warm', 'red', 'blue'] as const)
-  .map((light, i) => {
-    const random = seeded(23 + i * 4)
-    let d = ''
+const SPARKS: readonly { light: Light; count: number; width: number; seed: number }[] = [
+  { light: 'amber', count: 46, width: 13, seed: 23 },
+  { light: 'warm', count: 40, width: 9, seed: 27 },
+  { light: 'red', count: 16, width: 11, seed: 31 },
+  { light: 'blue', count: 14, width: 8, seed: 35 },
+]
 
-    for (let n = 0; n < [46, 40, 16, 14][i]!; n += 1) {
-      const x = Math.round(1600 * random() ** 0.62)
-      const reach = 70 + 520 * (x / 1600) ** 5
-      d += `M${x} ${Math.round(985 - random() * reach)}h0`
-    }
+const sparks = SPARKS.map(({ light, count, width, seed }) => {
+  const random = seeded(seed)
+  let d = ''
 
-    return `<path d="${d}" stroke="${LIGHTS[light]}" stroke-width="${[13, 9, 11, 8][i]}"/>`
-  })
-  .join('\n      ')
+  for (let n = 0; n < count; n += 1) {
+    const x = Math.round(1600 * random() ** 0.62)
+    const reach = 70 + 520 * (x / 1600) ** 5
+    d += `M${x} ${Math.round(985 - random() * reach)}h0`
+  }
+
+  return `<path d="${d}" stroke="${LIGHTS[light]}" stroke-width="${width}"/>`
+}).join('\n      ')
 
 // ── 玻璃上的細水珠 ────────────────────────────────────
 
@@ -151,13 +156,16 @@ const SHAPES = {
 
 type Shape = keyof typeof SHAPES
 
-/** 玻璃上一顆不動的水珠：[外形, 映著的光, x%, y%, 大小]。 */
-type Drop = readonly [Shape, 'cool' | 'glow', number, number, number]
+/** 水珠映著的光：夜空的冷光，或街燈的暖光。 */
+type Tone = 'cool' | 'glow'
+
+/** 玻璃上一顆不動的水珠；x、y 是視窗的百分比，size 是外形放大幾倍。 */
+type Drop = { shape: Shape; tone: Tone; x: number; y: number; size: number }
 
 /** 畫一顆水珠：暗的上緣、映著燈光的下緣，再點一個高光。 */
 const dropDefs = (Object.keys(SHAPES) as Shape[])
   .flatMap(shape =>
-    (['cool', 'glow'] as const).map(
+    (['cool', 'glow'] as const satisfies readonly Tone[]).map(
       tone =>
         `<g id="${shape}-${tone}"><path d="${SHAPES[shape]}" fill="url(#lens-${tone})" stroke="url(#rim-${tone})" stroke-width="0.7"/>` +
         `<ellipse cx="-3.2" cy="-4.4" rx="2" ry="1.3" transform="rotate(-35 -3.2 -4.4)" fill="#f4f9ff" opacity="0.75"/></g>`,
@@ -165,15 +173,15 @@ const dropDefs = (Object.keys(SHAPES) as Shape[])
   )
   .join('\n    ')
 
-const dropAt = ([shape, tone, x, y, size]: Drop) =>
+const dropAt = ({ shape, tone, x, y, size }: Drop) =>
   `<svg x="${x}%" y="${y}%" overflow="visible"><use href="#${shape}-${tone}" transform="scale(${size})"/></svg>`
 
 /** 中間的文字區只有這幾顆，小而淡。 */
 const CALM_DROPS: readonly Drop[] = [
-  ['round', 'cool', 34, 17, 0.45],
-  ['squat', 'cool', 58, 31, 0.5],
-  ['round', 'cool', 43, 56, 0.4],
-  ['round', 'cool', 27, 70, 0.45],
+  { shape: 'round', tone: 'cool', x: 34, y: 17, size: 0.45 },
+  { shape: 'squat', tone: 'cool', x: 58, y: 31, size: 0.5 },
+  { shape: 'round', tone: 'cool', x: 43, y: 56, size: 0.4 },
+  { shape: 'round', tone: 'cool', x: 27, y: 70, size: 0.45 },
 ]
 
 /**
@@ -187,7 +195,7 @@ type Runner = {
   y: number
   size: number
   trail: number
-  tone: 'cool' | 'glow'
+  tone: Tone
   rise: number
   fall: number
   seconds: number
@@ -209,28 +217,59 @@ const RUNNERS: readonly Runner[] = [
   { x: 3.2, y: 78, size: 0.9, trail: 120, tone: 'cool', rise: 120, fall: 60, seconds: 25, phase: 0.4 },
 ]
 
+/**
+ * 排水珠時用的視窗大小：最小的手機，直拿和橫拿。
+ *
+ * 位置是百分比、大小是固定點數，所以視窗越大，水珠之間只會離得越遠：
+ * 在這兩個大小不重疊，比其中一個更寬、更高的視窗就都不會重疊。
+ */
+const TIGHTEST = [
+  { width: 360, height: 667 },
+  { width: 667, height: 360 },
+]
+
+type Placed = { x: number; y: number; size: number; trail?: number }
+
+/** 一顆水珠佔的方框，有水痕的再加一條；單位是點，從水珠中心量起，寧可估大一點。 */
+function boxes({ size, trail }: Placed) {
+  // 11 和 14 是 SHAPES 裡最寬、最高的那顆，從中心量到邊。
+  const drop = { side: 11 * size, up: 14 * size, down: 11 * size }
+  // 水痕半寬 3.6 倍，左右再擺約 2 點，見 runner()。
+  return trail === undefined ? [drop] : [drop, { side: 3.6 * size + 2, up: trail, down: 0 }]
+}
+
+/** 兩顆水珠（連同水痕）在某個視窗大小會不會碰到。 */
+function touches(a: Placed, b: Placed, { width, height }: (typeof TIGHTEST)[number]): boolean {
+  const [dx, dy] = [((a.x - b.x) / 100) * width, ((a.y - b.y) / 100) * height]
+
+  return boxes(a).some(p => boxes(b).some(q => Math.abs(dx) < p.side + q.side && dy < p.up + q.down && -dy < q.up + p.down))
+}
+
 /** 右側和下緣的水珠，加上零星幾顆在左邊和上緣。 */
 const EDGE_DROPS: readonly Drop[] = (() => {
   const random = seeded(42)
   const shapes: readonly Shape[] = ['round', 'squat', 'round', 'tall']
   const drops: Drop[] = []
-  const add = (x: number, y: number, size: number) => {
-    // 太擠就跳過：真的水珠碰在一起會併成一顆，不會疊著。
-    if (drops.some(([, , dx, dy, other]) => Math.hypot((x - dx) * 1.3, y - dy) < (size + other) * 2.1)) return
-    // 也不擋在滑過的水珠前面。
-    if (RUNNERS.some(r => Math.hypot((x - r.x) * 1.3, y - r.y) < (size + r.size) * 2.1)) return
+  // 碰到別顆水珠或水痕就換個地方再試：真的水珠碰在一起會併成一顆，不會疊著。
+  const add = (size: number, spot: () => readonly [number, number]) => {
+    for (let tries = 0; tries < 60; tries += 1) {
+      const [x, y] = spot()
+      const isTaken = [...CALM_DROPS, ...RUNNERS, ...drops].some(other => TIGHTEST.some(view => touches({ x, y, size }, other, view)))
+      if (isTaken) continue
 
-    const shape = shapes[Math.floor(random() * shapes.length)]!
-    const tone = y > 45 && random() < 0.6 ? 'glow' : 'cool'
-    drops.push([shape, tone, Number(x.toFixed(1)), Number(y.toFixed(1)), Number(size.toFixed(2))])
+      const shape = shapes[Math.floor(random() * shapes.length)]!
+      const tone = y > 45 && random() < 0.6 ? 'glow' : 'cool'
+      drops.push({ shape, tone, x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), size: Number(size.toFixed(2)) })
+      return
+    }
   }
 
   // 越小的越多：取平方，大顆的就少。
   const size = (max: number) => 0.35 + random() ** 2 * max
-  for (let i = 0; i < 60; i += 1) add(100 - random() ** 1.4 * 22, random() * 100, size(1))
-  for (let i = 0; i < 46; i += 1) add(random() * 80, 100 - random() ** 1.4 * 17, size(0.8))
-  for (let i = 0; i < 10; i += 1) add(random() * 78, random() * 9, size(0.4))
-  for (let i = 0; i < 9; i += 1) add(random() * 6, 48 + random() * 36, size(0.5))
+  for (let i = 0; i < 56; i += 1) add(size(1), () => [100 - random() ** 1.4 * 22, random() * 100])
+  for (let i = 0; i < 46; i += 1) add(size(0.8), () => [random() * 80, 100 - random() ** 1.4 * 17])
+  for (let i = 0; i < 10; i += 1) add(size(0.4), () => [random() * 78, random() * 9])
+  for (let i = 0; i < 6; i += 1) add(size(0.5), () => [random() * 6, 48 + random() * 36])
 
   return drops
 })()
