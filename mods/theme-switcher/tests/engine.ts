@@ -25,6 +25,9 @@ function answer(outcome: Exclude<Outcome, 'refused'>, reason: string): ThemeResu
   }
 }
 
+/** 規格裡「不套主題」的名稱。 */
+export const NONE = { name: 'none', label: '不套主題' } as const
+
 /**
  * 站在 mod 底下的引擎：記下 mod 送出的東西，$.theme.set 照 `plan` 排好的結果回答（沒排就是畫出來了）。
  * 時鐘從 `now` 開始，之後只能往後撥。
@@ -38,6 +41,9 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
   const world: {
     surfaces: RenderSurface[]
     register?: { deny: string }
+    storeGet?: { deny: string }
+    storeSet?: { deny: string }
+    clear?: { deny: string }
     open: () => { value: UiOpenResult } | { deny: string }
     /** $.theme.set 收到主題、還沒回答前做的事，例如 app 這時就來要場景。 */
     whileSetting?: () => Promise<void>
@@ -45,8 +51,11 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
     surfaces: ['desktop'],
     open: () => ({ value: { isPlaced: true } }),
   }
+  const store = new Map<string, unknown>()
   let pending: { outcome: Outcome; reason: string }[] = []
   let continued = 0
+  let clears = 0
+  let standing: ThemeSetArgs | undefined
   // 固定種子的亂數：原因的字每次都不同，失敗時又能重現。
   let state = 20261204
 
@@ -55,8 +64,16 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
     await world.whileSetting?.()
     const { outcome, reason } = pending.shift() ?? { outcome: 'drawn', reason: '' }
 
+    if (isStored([outcome])) standing = e
     // 引擎拒絕這次呼叫：mod 的 $.theme.set 會帶著原因 reject。
     return outcome === 'refused' ? { deny: reason } : { value: answer(outcome, reason) }
+  })
+  on('theme.clear', () => {
+    clears += 1
+    if (world.clear !== undefined) return world.clear
+    standing = undefined
+    // 清掉了也是 isDrawn: false，沒有 requestId。
+    return { value: { isDrawn: false, reason: '主題清掉了' } }
   })
   on('ui.status', (_, e) => {
     status.push(e.text)
@@ -76,6 +93,12 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
     opened.push(e.id)
     return world.open()
   })
+  on('store.get', (_, e) => world.storeGet ?? { value: store.get(e.key) })
+  on('store.set', (_, e) => {
+    if (world.storeSet !== undefined) return world.storeSet
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
   on('session.attach', (_, e) => ({ clientId: e.clientId }))
 
   return {
@@ -89,8 +112,14 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
     commands,
     /** 開過的面板。 */
     opened,
-    /** 連著哪些畫面、指令登記得上嗎、面板打不打得開；測試可以改。 */
+    /** 跨 session 的儲存區，所有 session 共用。 */
+    store,
+    /** 連著哪些畫面、指令登記得上嗎、儲存區讀寫得了嗎、主題清不清得掉、面板打不打得開；測試可以改。 */
     world,
+    /** $.theme.clear 被叫了幾次。 */
+    clears: () => clears,
+    /** 現在生效的主題；沒有主題，或清掉了，就是 undefined。 */
+    standing: () => standing,
     /** session.start 往下走了幾次。 */
     continued: () => continued,
     /** 排好接下來幾次 $.theme.set 的結果，回傳各自的原因。 */
@@ -100,6 +129,33 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
         return { outcome, reason: `主題沒畫出來 #${state.toString(36)}` }
       })
       return pending.map(({ reason }) => reason)
+    },
+  }
+}
+
+/**
+ * 同時開著的幾個 session：$.state 各有一份，儲存區共用。回傳 `as`，接下來的事都發生在那個 session 裡。
+ *
+ * 在同一個 session 裡再 start 一次就是重新載入 mod：它自己的變數不算數，只剩 $.state 裡的值。
+ */
+export function sessionsOn(on: On) {
+  const sessions = new Map<string, Map<string, { value: unknown; version: number }>>()
+  let now = ''
+  const nameOf = ({ key, id }: { key: string; id?: string }) => JSON.stringify([key, id])
+  const held = (name: string) => sessions.get(now)?.get(name) ?? { value: undefined, version: 0 }
+
+  on('state.get', (_, e) => ({ value: held(nameOf(e)) as never }))
+  on('state.set', (_, e) => {
+    const { version } = held(nameOf(e))
+    if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+    sessions.get(now)!.set(nameOf(e), { value: e.value, version: version + 1 })
+    return { value: { isSet: true, version: version + 1 } }
+  })
+
+  return {
+    as(name: string) {
+      now = name
+      if (!sessions.has(name)) sessions.set(name, new Map())
     },
   }
 }

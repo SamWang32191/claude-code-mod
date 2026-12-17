@@ -7,28 +7,52 @@ import { DEFAULT_THEME, THEMES } from './themes/index.js'
 const PLUGIN = 'theme-switcher'
 const COMMAND = 'look'
 const PANE = 'look'
+/** 這個 session 的選擇，重新載入 mod 後仍在。 */
 const CHOICE = { plugin: 'theme-switcher', key: 'choice' } as const
+/** 每個主題上次套用的時間，id 是主題的 name。 */
 const APPLIED_AT = { plugin: 'theme-switcher', key: 'appliedAt' } as const
+/** 跨 session 的選擇在 $.store 裡的鍵，給之後開始的 session 用。 */
+const REMEMBERED = 'choice'
 
 const APP_ONLY = '主題只在 Claude 桌面和手機 app 顯示。'
 
 /** 會畫主題的畫面。 */
 const DRAWS_THEMES: readonly RenderSurface[] = ['desktop', 'mobile']
 
-const AVAILABLE = `可用的主題：${THEMES.map(({ name, label }) => `${label}（${name}）`).join('、')}。`
+/** 「不套主題」：回到 app 原本的外觀。它是一個選擇，但沒有內容，不算主題。 */
+const NONE = { name: 'none', label: '不套主題' } as const
 
-/** 使用者打的名稱是哪個主題：中文、英文都收，不分大小寫，忽略前後空白。 */
-function themeCalled(typed: string): Theme | undefined {
+type Choice = Theme | typeof NONE
+
+const isTheme = (choice: Choice): choice is Theme => choice !== NONE
+
+/** 可以選的，照面板列出的順序。 */
+const CHOICES: readonly Choice[] = [...THEMES, NONE]
+
+const AVAILABLE = `可用的主題：${CHOICES.map(({ name, label }) => `${label}（${name}）`).join('、')}。`
+
+/** 使用者打的名稱是哪個選擇：中文、英文都收，不分大小寫，忽略前後空白。 */
+function choiceCalled(typed: string): Choice | undefined {
   const wanted = typed.trim().toLowerCase()
 
-  return THEMES.find(({ name, label }) => name === wanted || label === wanted)
+  return CHOICES.find(({ name, label }) => name === wanted || label === wanted)
 }
 
-/** 這個 session 目前選的主題；沒選過，或選的已經不收錄了，就是預設的那個。 */
-async function chosen($: EngineInterface): Promise<Theme> {
+/** 記住的名稱是哪個選擇；沒選過，或選的已經不收錄了，就沒有。 */
+function choiceNamed(remembered: unknown): Choice | undefined {
+  return CHOICES.find(({ name }) => name === remembered)
+}
+
+/** 目前的選擇：先看這個 session 的，沒有才用跨 session 的，再沒有就是預設的那個。 */
+async function chosen($: EngineInterface): Promise<Choice> {
   const { value } = await $.state.get(CHOICE)
 
-  return THEMES.find(({ name }) => name === value) ?? DEFAULT_THEME
+  return choiceNamed(value) ?? choiceNamed(await remembered($)) ?? DEFAULT_THEME
+}
+
+/** 跨 session 的選擇；讀不到就當作沒選過。 */
+async function remembered($: EngineInterface): Promise<unknown> {
+  return $.store.get(REMEMBERED).catch((error: unknown) => $.ui.log(`${PLUGIN}: ${String(error)}`))
 }
 
 /**
@@ -39,9 +63,8 @@ async function chosen($: EngineInterface): Promise<Theme> {
  */
 async function apply($: EngineInterface, theme: Theme): Promise<ThemeResult> {
   // 先記下時間再送：主題一設上 app 就會來要場景，不等這裡收到結果。
-  const at = { ...APPLIED_AT, id: theme.name }
-  const { value: before } = await $.state.get(at)
-  const { version } = await $.state.set(at, await $.clock.now())
+  const before = await appliedAt($, theme)
+  await recordAppliedAt($, theme, () => $.clock.now())
 
   const set: ThemeResult = await $.theme
     .set({ ...theme.ground, style: theme.style })
@@ -54,12 +77,28 @@ async function apply($: EngineInterface, theme: Theme): Promise<ThemeResult> {
   // 只有主題沒存起來才把原因放上狀態列；其他情況一律清掉，免得之前留下的舊訊息還掛著。
   $.ui.status(isStored(set) ? undefined : set.reason)
 
-  // 沒設上的話，畫面上還是上一次的場景，時間也還給它；這段時間又套用過一次就不動。
+  // 沒設上的話，畫面上還是上一次的場景，時間也還給它。
   if (!isStored(set) && before !== undefined) {
-    await $.state.set(at, before, { ifVersion: version })
+    await recordAppliedAt($, theme, () => before)
   }
 
   return set
+}
+
+/** 這個主題上次套用的時間，毫秒；還沒套用過就沒有。 */
+async function appliedAt($: EngineInterface, theme: Theme): Promise<number | undefined> {
+  const { value } = await $.state.get({ ...APPLIED_AT, id: theme.name })
+
+  return value
+}
+
+/** 記下套用這個主題的時間。記不下來只影響場景上的日期，主題照樣要套用，所以不往外丟。 */
+async function recordAppliedAt($: EngineInterface, theme: Theme, time: () => number | Promise<number>): Promise<void> {
+  try {
+    await $.state.set({ ...APPLIED_AT, id: theme.name }, await time())
+  } catch (error) {
+    $.ui.log(`${PLUGIN}: ${theme.name}: ${String(error)}`)
+  }
 }
 
 /**
@@ -70,16 +109,58 @@ function isStored(set: ThemeResult): set is ThemeResult & { requestId: string } 
   return set.requestId !== undefined
 }
 
-/** 換到一個主題；真的存起來後才記成這個 session 的選擇。回傳給使用者看的一行結果。 */
-async function switchTo($: EngineInterface, theme: Theme): Promise<string> {
-  const set = await apply($, theme)
+/**
+ * 清掉主題，狀態列只說這一次的結果；清不掉就回傳原因。
+ *
+ * 清掉了也是 isDrawn: false，所以只有丟錯才算失敗。
+ * 不管是哪個 mod 設的主題都會清掉，只在使用者自己選了「不套主題」時呼叫。
+ */
+async function clear($: EngineInterface): Promise<string | undefined> {
+  const failure = await $.theme.clear().then(
+    () => undefined,
+    (error: unknown) => `${PLUGIN}: ${String(error)}`,
+  )
+  $.ui.status(failure)
 
-  if (!isStored(set)) {
-    return `沒有換成${theme.label}：${set.reason}`
+  return failure
+}
+
+/** 還在進行的切換。 */
+let switching: Promise<unknown> = Promise.resolve()
+
+/** 換到一個選擇，前一次換完才開始：連按幾個時，最後生效的和記住的才會是最後按的那一個。 */
+function switchTo($: EngineInterface, choice: Choice): Promise<string> {
+  const result = switching.then(() => switchNow($, choice))
+  switching = result.catch(() => undefined)
+
+  return result
+}
+
+/** 換到一個選擇；主題真的存起來或清掉後，才更新兩層選擇。回傳給使用者看的一行結果。 */
+async function switchNow($: EngineInterface, choice: Choice): Promise<string> {
+  let note = ''
+  let failure: string | undefined
+
+  if (isTheme(choice)) {
+    const set = await apply($, choice)
+    if (!isStored(set)) failure = set.reason
+    if (!set.isDrawn) note = APP_ONLY
+  } else {
+    failure = await clear($)
   }
-  await $.state.set(CHOICE, theme.name)
+  if (failure !== undefined) {
+    return `沒有換成「${choice.label}」：${failure}`
+  }
+  await $.state.set(CHOICE, choice.name)
+  const forgotten = await $.store.set(REMEMBERED, choice.name).then(
+    () => '',
+    (error: unknown) => {
+      $.ui.log(`${PLUGIN}: ${String(error)}`)
+      return `但沒有記住，新的對話不會沿用：${String(error)}。`
+    },
+  )
 
-  return `已換成${theme.label}。${set.isDrawn ? '' : APP_ONLY}`
+  return `已換成「${choice.label}」。${forgotten}${note}`
 }
 
 /** `/look` 後面打了什麼，就回什麼。 */
@@ -87,9 +168,9 @@ async function answer($: EngineInterface, typed: string): Promise<string> {
   if (typed.trim() === '') {
     return openPanel($)
   }
-  const theme = themeCalled(typed)
+  const choice = choiceCalled(typed)
 
-  return theme === undefined ? `沒有「${typed.trim()}」這個主題。${AVAILABLE}` : switchTo($, theme)
+  return choice === undefined ? `沒有「${typed.trim()}」這個主題。${AVAILABLE}` : switchTo($, choice)
 }
 
 /** 打開面板；打不開就列出名稱，讓人改用 `/look <名稱>`。回傳給使用者看的一行結果。 */
@@ -109,7 +190,15 @@ async function openPanel($: EngineInterface): Promise<string> {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await apply($, await chosen($))
+    const choice = await chosen($)
+    // 固定這個 session 從哪個選擇開始，否則別的 session 之後換了主題，這裡重新載入時會跟著變。
+    await $.state.set(CHOICE, choice.name).catch((error: unknown) => $.ui.log(`${PLUGIN}: ${String(error)}`))
+    if (isTheme(choice)) {
+      await apply($, choice)
+    } else {
+      // 不設，也不清：清了會連別的 mod 設的主題一起清掉。只清掉狀態列上之前留下的訊息。
+      $.ui.status(undefined)
+    }
     await $.command
       .register({
         name: COMMAND,
@@ -132,12 +221,12 @@ export const register: Register = on => {
 
     return (
       <Box flexDirection="column" gap={1}>
-        {THEMES.map(theme => (
+        {CHOICES.map(choice => (
           <Button
-            key={theme.name}
-            label={theme === current ? `${theme.label}（目前）` : theme.label}
-            variant={theme === current ? 'primary' : 'secondary'}
-            onPress={() => switchTo($, theme)}
+            key={choice.name}
+            label={choice === current ? `${choice.label}（目前）` : choice.label}
+            variant={choice === current ? 'primary' : 'secondary'}
+            onPress={() => switchTo($, choice)}
           />
         ))}
         <Text dimColor>也可以輸入 /{COMMAND} {'<名稱>'}，例如 /{COMMAND} {current.name}</Text>
@@ -154,8 +243,8 @@ export const register: Register = on => {
     }
 
     const { Svg } = $.ui.resolve(e)
-    const { value: appliedAt } = await $.state.get({ ...APPLIED_AT, id: theme.name })
+    const at = await appliedAt($, theme)
 
-    return <Svg {...theme.scene.draw({ surface: e.surface, appliedAt: appliedAt === undefined ? undefined : new Date(appliedAt) })} />
+    return <Svg {...theme.scene.draw({ surface: e.surface, appliedAt: at === undefined ? undefined : new Date(at) })} />
   })
 }

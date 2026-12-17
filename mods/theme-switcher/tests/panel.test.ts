@@ -1,7 +1,7 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { ATTEMPTS, engineOn, isStored, look, start } from './engine.js'
+import { ATTEMPTS, engineOn, isStored, look, NONE, start } from './engine.js'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
 
@@ -33,7 +33,7 @@ async function buttonsOf(ui: Panel) {
   }
 }
 
-test('/look 打開面板：每個主題一顆按鈕，在哪個畫面都標出目前的主題', async ($, on) => {
+test('/look 打開面板：每個主題和「不套主題」各一顆按鈕，在哪個畫面都標出目前的主題', async ($, on) => {
   const { opened, sets } = engineOn(on)
   await start($)
   const before = sets.length
@@ -47,8 +47,8 @@ test('/look 打開面板：每個主題一顆按鈕，在哪個畫面都標出�
     const ui = await mountPanel($, opened[0]!, surface)
     const { all, current } = await buttonsOf(ui)
 
-    expect(all.length, surface).toBe(THEMES.length)
-    THEMES.forEach(({ label }, i) => expect(all[i], surface).toContain(label))
+    expect(all.length, surface).toBe(THEMES.length + 1)
+    ;[...THEMES, NONE].forEach(({ label }, i) => expect(all[i], surface).toContain(label))
     expect(current, surface).toEqual(['rainy-window'])
     await ui.unmount()
   }
@@ -103,6 +103,27 @@ test('從面板換失敗時，狀態列說明原因，標記留在原本的主�
   await ui.unmount()
 })
 
+test('按「不套主題」清掉主題，標記移過去；清不掉時標記留在原本的主題', async ($, on) => {
+  const engine = engineOn(on)
+  await start($)
+  await look($)
+  const ui = await mountPanel($, engine.opened[0]!)
+
+  engine.world.clear = { deny: '不給清' }
+  await ui.press({ key: 'none' })
+  expect(engine.status.at(-1)).toContain('不給清')
+  expect((await buttonsOf(ui)).current).toEqual(['rainy-window'])
+
+  engine.world.clear = undefined
+  await ui.press({ key: 'none' })
+  expect(engine.status.at(-1)).toBeUndefined()
+  expect(engine.standing()).toBeUndefined()
+  const { all, current } = await buttonsOf(ui)
+  expect(current).toEqual(['none'])
+  expect(all.filter(label => label.includes('目前'))).toEqual([expect.stringContaining('不套主題')])
+  await ui.unmount()
+})
+
 test('面板打不開時，列出可用的名稱，讓人改用 /look <名稱>', async ($, on) => {
   const { world, sets } = engineOn(on)
 
@@ -111,7 +132,7 @@ test('面板打不開時，列出可用的名稱，讓人改用 /look <名稱>',
     const reply = await look($)
 
     expect(reply).toContain('/look <名稱>')
-    for (const { name, label } of THEMES) {
+    for (const { name, label } of [...THEMES, NONE]) {
       expect(reply).toContain(name)
       expect(reply).toContain(label)
     }

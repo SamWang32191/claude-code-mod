@@ -200,3 +200,17 @@ test('mod 重新載入後、還沒重新套用前，黑板上的日期還在', a
 
   expect(dateOf(await drawOn($, 'desktop'))).toBe('十二月四日')
 })
+
+test('套用的時間記不下來時，主題照樣套用，session.start 照樣往下走，黑板只是沒有日期', async ($, on) => {
+  const engine = engineOn(on)
+  engine.store.set('choice', 'chalkboard')
+  on('state.set', () => ({ deny: '寫不了' }))
+  await start($)
+
+  expect(engine.sets.map(({ backdrop }) => backdrop)).toEqual([expect.objectContaining({ scene: SCENE })])
+  expect(engine.status).toEqual([undefined])
+  expect(engine.continued()).toBe(1)
+  const source = await drawOn($, 'desktop')
+  expect(source).toBeDefined()
+  expect(dateOf(source)).toBeUndefined()
+})

@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { ATTEMPTS, engineOn, isStored, look, start } from './engine.js'
+import { ATTEMPTS, engineOn, isStored, look, NONE, start } from './engine.js'
 
 /** 規格列的名稱對照。 */
 const NAMES = [
@@ -68,7 +68,7 @@ test('名稱不認得時列出可用的名稱，主題和選擇不變', async ($
     const reply = await look($, args)
 
     expect(reply, args).toContain(args)
-    for (const { name, label } of THEMES) {
+    for (const { name, label } of [...THEMES, NONE]) {
       expect(reply, args).toContain(name)
       expect(reply, args).toContain(label)
     }
@@ -122,8 +122,8 @@ test('任意順序切換，重新開始後的主題只取決於最後一次成�
 })
 
 // 重新載入後 mod 自己的變數都不在了，只剩 $.state 裡的選擇，所以直接從那裡給。
-test('mod 重新載入後，沿用這個 session 選的主題；不認得的名稱當作沒選過', async ($, on) => {
-  const { sets } = engineOn(on)
+test('mod 重新載入後，沿用這個 session 選的主題；不認得的名稱當作這個 session 沒選過', async ($, on) => {
+  const { sets, store } = engineOn(on)
   let held: string | undefined
   on('state.get', () => ({ value: { value: held, version: 1 } }))
 
@@ -139,7 +139,13 @@ test('mod 重新載入後，沿用這個 session 選的主題；不認得的名�
     expect(sets.at(-1), name).toEqual(looks.get(name))
   }
 
+  // 跨 session 的選擇還在就用它，再沒有就用雨窗。
   held = '移除了的主題'
+  await look($, '紙本筆記')
+  await start($)
+  expect(sets.at(-1)).toEqual(looks.get('paper-notebook'))
+
+  store.clear()
   await start($)
   expect(sets.at(-1)).toEqual(looks.get('rainy-window'))
 })
