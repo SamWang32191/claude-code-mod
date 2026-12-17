@@ -5,6 +5,9 @@
 // 怎麼適應各種視窗：根元素沒有 viewBox，大小就是視窗本身。
 // - 城市和細水珠畫在 1600×1000 的畫布上，靠右下角對齊、放大到蓋滿，窄窗看到的是右下那一塊。
 // - 壓暗、遮罩和大顆的水珠用百分比定位，所以不管多寬，中間都是乾淨的。
+//
+// 會動的只有 RUNNERS 那幾顆，動畫只改 transform 和 opacity，也不放進模糊、霧和遮罩裡，
+// 瀏覽器才不用每一格重畫整面玻璃。標記本身就是完整的靜止畫面，動畫拿掉後直接顯示它。
 
 /** 城市和細水珠的畫布：靠右下角對齊，蓋滿整個視窗。 */
 const CANVAS = 'width="100%" height="100%" viewBox="0 0 1600 1000" preserveAspectRatio="xMaxYMax slice"'
@@ -173,17 +176,37 @@ const CALM_DROPS: readonly Drop[] = [
   ['round', 'cool', 27, 70, 0.45],
 ]
 
-/** 一顆正往下滑的水珠和它身後的水痕；原點在水珠中心，水痕往上長 `trail` 點。 */
-type Runner = { x: number; y: number; size: number; trail: number; tone: 'cool' | 'glow' }
+/**
+ * 一顆正往下滑的水珠和它身後的水痕；原點在水珠中心，水痕往上長 `trail` 點。
+ *
+ * 動起來時，水珠從靜止位置上方 `rise` 點出發，經過靜止位置，再往下 `fall` 點淡掉，
+ * 一趟 `seconds` 秒。`phase` 是一打開場景時已經走到一趟的哪裡（0 到 1）。
+ */
+type Runner = {
+  x: number
+  y: number
+  size: number
+  trail: number
+  tone: 'cool' | 'glow'
+  rise: number
+  fall: number
+  seconds: number
+  phase: number
+}
 
-/** 滑過的水珠。靜止時就停在這裡：水痕和水珠都完整，單看這一格也成立。 */
+/**
+ * 滑過的水珠。靜止時就停在這裡：水痕和水珠都完整，單看這一格也成立。
+ *
+ * 最前面兩顆的水平位置最近，在手機上只差幾點，所以一趟的秒數相同、第二顆永遠領先，
+ * 才不會並排滑下去；其他幾顆的秒數都不同，不會整片同進同出。
+ */
 const RUNNERS: readonly Runner[] = [
-  { x: 85.6, y: 47, size: 1.25, trail: 230, tone: 'glow' },
-  { x: 91, y: 70, size: 1.5, trail: 330, tone: 'glow' },
-  { x: 96.4, y: 33, size: 1.1, trail: 210, tone: 'cool' },
-  { x: 89, y: 19, size: 0.9, trail: 130, tone: 'cool' },
-  { x: 73.5, y: 88, size: 1.1, trail: 130, tone: 'glow' },
-  { x: 3.2, y: 78, size: 0.9, trail: 120, tone: 'cool' },
+  { x: 85.6, y: 47, size: 1.25, trail: 230, tone: 'glow', rise: 230, fall: 75, seconds: 37, phase: 0.45 },
+  { x: 91, y: 70, size: 1.5, trail: 330, tone: 'glow', rise: 330, fall: 150, seconds: 37, phase: 0.65 },
+  { x: 96.4, y: 33, size: 1.1, trail: 210, tone: 'cool', rise: 165, fall: 55, seconds: 29, phase: 0.78 },
+  { x: 89, y: 19, size: 0.9, trail: 130, tone: 'cool', rise: 130, fall: 32, seconds: 23, phase: 0.12 },
+  { x: 73.5, y: 88, size: 1.1, trail: 130, tone: 'glow', rise: 130, fall: 130, seconds: 27, phase: 0.64 },
+  { x: 3.2, y: 78, size: 0.9, trail: 120, tone: 'cool', rise: 120, fall: 60, seconds: 25, phase: 0.4 },
 ]
 
 /** 右側和下緣的水珠，加上零星幾顆在左邊和上緣。 */
@@ -212,7 +235,45 @@ const EDGE_DROPS: readonly Drop[] = (() => {
   return drops
 })()
 
-/** 畫一顆滑過的水珠：水痕、斷在水痕裡的小水珠、水珠本身，包在同一個 `runner` 群組裡。 */
+/**
+ * 一趟的步調：[時間, 走了多遠]，都是 0 到 1。真的水珠不是等速，會黏住、再滑一段，
+ * 所以每顆各自分成幾段，每段長短不一、慢慢起步慢慢停。
+ */
+function gait(random: () => number): (readonly [number, number])[] {
+  const legs = [0, 1, 2, 3, 4].map(() => ({ time: 0.8 + random() * 0.5, far: 0.5 + random() }))
+  const total = (key: 'time' | 'far') => legs.reduce((sum, leg) => sum + leg[key], 0)
+  const [time, far] = [total('time'), total('far')]
+  const stops: (readonly [number, number])[] = [[0, 0]]
+
+  for (const leg of legs) {
+    const [t, d] = stops.at(-1)!
+    stops.push([t + leg.time / time, d + leg.far / far])
+  }
+
+  return stops
+}
+
+/**
+ * 一顆水珠的動畫：`run` 帶著整組往下滑，`wake` 讓水痕從出發點慢慢拉長。
+ * 兩個用同一組時間點和同一種緩動，水痕的頂端才會留在出發點，不會跟著飄。
+ * 頭尾都完全透明，接回開頭時看不出跳動。
+ */
+function motion({ trail, rise, fall, seconds, phase }: Runner, index: number): string {
+  const distance = rise + fall
+  const stops = gait(seeded(7 + index * 29))
+  const percent = (t: number) => `${Number((t * 100).toFixed(1))}%`
+  const run = stops.map(([t, d]) => `${percent(t)}{transform:translateY(${Math.round(d * distance - rise)}px)}`).join('')
+  const wake = stops.map(([t, d]) => `${percent(t)}{transform:scaleY(${Math.min(1, (d * distance) / trail).toFixed(3)})}`).join('')
+  const timing = `${seconds}s ease-in-out -${(phase * seconds).toFixed(1)}s infinite`
+
+  return `
+    @keyframes run-${index}{${run}}
+    @keyframes wake-${index}{${wake}}
+    .run-${index}{animation:run-${index} ${timing},fade ${timing}}
+    .wake-${index}{animation:wake-${index} ${timing}}`
+}
+
+/** 畫一顆滑過的水珠：水痕、斷在水痕裡的小水珠、水珠本身，包在同一個群組裡一起滑。 */
 function runner({ x, y, size, trail, tone }: Runner, index: number): string {
   const random = seeded(61 + index * 17)
   const w = 3.6 * size
@@ -231,9 +292,11 @@ function runner({ x, y, size, trail, tone }: Runner, index: number): string {
     beads += `<circle cx="${cx.toFixed(1)}" cy="${Math.round(-trail * at)}" r="${((0.6 + random() * 1.1) * size).toFixed(1)}"/>`
   }
 
-  return `<svg x="${x}%" y="${y}%" overflow="visible"><g class="runner">
-      <path d="M0 ${-trail}${front}H${(-w).toFixed(1)}${back}" fill="url(#trail)"/>
-      <g fill="#cfdded" opacity="0.5">${beads}</g>
+  return `<svg x="${x}%" y="${y}%" overflow="visible"><g class="run-${index}" opacity="1">
+      <g class="wake-${index}" opacity="1">
+        <path d="M0 ${-trail}${front}H${(-w).toFixed(1)}${back}" fill="url(#trail)"/>
+        <g fill="#cfdded" opacity="0.5">${beads}</g>
+      </g>
       <use href="#tall-${tone}" transform="scale(${size})"/>
     </g></svg>`
 }
@@ -241,6 +304,9 @@ function runner({ x, y, size, trail, tone }: Runner, index: number): string {
 // ── 整張場景 ──────────────────────────────────────────
 
 export const RAINY_WINDOW = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+  <style>
+    @keyframes fade{0%{opacity:0}9%{opacity:1}88%{opacity:1}100%{opacity:0}}${RUNNERS.map(motion).join('')}
+  </style>
   <defs>
     <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#0e1622"/>

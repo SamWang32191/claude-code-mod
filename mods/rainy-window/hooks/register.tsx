@@ -73,6 +73,7 @@ export const register: Register = on => {
 
     const { Svg } = $.ui.resolve(e)
 
-    return <Svg source={RAINY_WINDOW} alt="雨夜的玻璃窗，水珠後面是模糊的城市燈光" />
+    // isInteractive：desktop 才會把場景放進能播動畫的框，不然只當一張圖畫；場景本身不理滑鼠。
+    return <Svg source={RAINY_WINDOW} alt="雨夜的玻璃窗，幾顆水珠慢慢往下滑，後面是模糊的城市燈光" isInteractive />
   })
 }
