@@ -3,8 +3,8 @@ import { expect, test } from 'claude-code/testing'
 import { THEMES } from '../hooks/themes/index.js'
 import { ATTEMPTS, engineOn, isStored, look, looksOf, NONE, start } from './engine.js'
 
-/** 規格列的名稱對照。 */
-const NAMES = [
+/** 規格列的名稱對照；之後加的主題不用列在這裡，下面的測試照登記的跑。 */
+const SPECIFIED = [
   ['rainy-window', '雨窗'],
   ['paper-notebook', '紙本筆記'],
   ['chalkboard', '黑板'],
@@ -35,11 +35,19 @@ test('還沒選過時，session 開始就套用雨窗', async ($, on) => {
   expect(sets[0]).toEqual(sets[1])
 })
 
+test('規格列的主題都收錄了，名稱照規格', () => {
+  const registered = THEMES.map(({ name, label }) => [name, label])
+
+  for (const names of SPECIFIED) {
+    expect(registered).toContainEqual([...names])
+  }
+})
+
 test('中文名、英文名都換到同一個主題，不分大小寫，忽略前後空白', async ($, on) => {
   const { sets, opened } = engineOn(on)
   const seen = new Set<string>()
 
-  for (const [name, label] of NAMES) {
+  for (const { name, label } of THEMES) {
     sets.length = 0
     const typed = [label, name, name.toUpperCase(), `  ${name} `, `　${label}\n`]
 
@@ -54,7 +62,8 @@ test('中文名、英文名都換到同一個主題，不分大小寫，忽略�
     seen.add(JSON.stringify(sets[0]))
   }
 
-  expect(seen.size).toBe(NAMES.length)
+  // 每個主題都不一樣：兩個主題撞名的話，後面那個永遠選不到。
+  expect(seen.size).toBe(THEMES.length)
   // 直接指定名稱時不開面板。
   expect(opened).toEqual([])
 })
@@ -123,6 +132,7 @@ test('mod 重新載入後，沿用這個 session 選的主題；不認得的名�
   const { sets, store } = engine
   let held: string | undefined
   on('state.get', () => ({ value: { value: held, version: 1 } }))
+  on('state.set', () => ({ value: { isSet: true, version: 1 } }))
 
   const looks = await looksOf($, engine)
 
@@ -141,6 +151,59 @@ test('mod 重新載入後，沿用這個 session 選的主題；不認得的名�
   store.clear()
   await start($)
   expect(sets.at(-1)).toEqual(looks.get('rainy-window'))
+})
+
+test('純 terminal 裡，跟主題有關的每一種回覆都說主題只在 app 顯示，而且只說一次；有 app 連著就不說', async ($, on) => {
+  const engine = engineOn(on)
+  const { world } = engine
+  const replies: [string, () => Promise<string>][] = [
+    ['打開面板', () => look($)],
+    ['換成主題', () => look($, '紙本筆記')],
+    ['不套主題', () => look($, 'none')],
+    ['名稱不認得', () => look($, '紙本')],
+    [
+      '主題沒設上',
+      () => {
+        engine.plan(['lost'])
+        return look($, '雨窗')
+      },
+    ],
+    [
+      '清不掉',
+      async () => {
+        world.clear = { deny: '不給清' }
+        const reply = await look($, 'none')
+        world.clear = undefined
+        return reply
+      },
+    ],
+    [
+      '面板打不開',
+      async () => {
+        const { open } = world
+        world.open = () => ({ deny: '不給開' })
+        const reply = await look($)
+        world.open = open
+        return reply
+      },
+    ],
+  ]
+
+  for (const [surfaces, times] of [
+    [['terminal'], 1],
+    [['desktop'], 0],
+    [['terminal', 'mobile'], 0],
+  ] as const) {
+    world.surfaces = [...surfaces]
+    for (const [what, reply] of replies) {
+      expect((await reply()).match(/只在.*?app/g)?.length ?? 0, `${what}：${surfaces.join('+')}`).toBe(times)
+    }
+  }
+
+  // 還沒有 app 會畫：主題存著，一樣只說一次。
+  world.surfaces = ['terminal']
+  engine.plan(['waiting'])
+  expect((await look($, '紙本筆記')).match(/只在.*?app/g)?.length).toBe(1)
 })
 
 test('沒有 app 會畫主題時不算失敗，回覆說明主題只在 app 顯示', async ($, on) => {

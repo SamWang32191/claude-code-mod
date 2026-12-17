@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { ATTEMPTS, engineOn, isStored, look, looksOf, sessionsOn, start } from './engine.js'
+import { ATTEMPTS, engineOn, isStored, look, looksOf, NONE, sessionsOn, start } from './engine.js'
 
 test('新的 session 沿用上次成功套用的選擇；主題被拒時兩層選擇都不變', async ($, on) => {
   const engine = engineOn(on)
@@ -115,4 +115,76 @@ test('儲存區讀不了或寫不了時，主題照樣套用，session.start 照
 
   engine.world.storeSet = undefined
   expect(await look($, '紙本筆記')).not.toContain('記住')
+})
+
+test('$.state 讀不了時，沿用跨 session 的選擇，/look 照樣登記，session.start 照樣往下走，之後也換得了', async ($, on) => {
+  const engine = engineOn(on)
+  const { as, world } = sessionsOn(on)
+  as('對照')
+  const looks = await looksOf($, engine)
+
+  for (const { name } of THEMES) {
+    await look($, name)
+    const [sets, commands, continued] = [engine.sets.length, engine.commands.length, engine.continued()]
+    world.stateGet = { deny: '讀不了' }
+    as(`${name} 之後的`)
+    await start($)
+
+    expect(engine.sets.slice(sets), name).toEqual([looks.get(name)])
+    expect(engine.commands.length, name).toBe(commands + 1)
+    expect(engine.continued(), name).toBe(continued + 1)
+
+    const other = THEMES.find(theme => theme.name !== name)!
+    expect(await look($, other.name), name).toContain(`已換成「${other.label}」`)
+    expect(engine.standing(), name).toEqual(looks.get(other.name))
+    world.stateGet = undefined
+  }
+})
+
+test('$.state 只有這次讀不了，不會把這個 session 自己的選擇蓋掉', async ($, on) => {
+  const engine = engineOn(on)
+  const { as, world } = sessionsOn(on)
+  as('這個')
+  const looks = await looksOf($, engine)
+  await look($, '紙本筆記')
+  as('別的')
+  await look($, '黑板')
+
+  as('這個')
+  world.stateGet = { deny: '讀不了' }
+  const sets = engine.sets.length
+  await start($)
+  // 讀不到自己選過什麼，這次先用跨 session 的，主題不能不見。
+  expect(engine.sets.slice(sets)).toEqual([looks.get('chalkboard')])
+  world.stateGet = undefined
+  await start($)
+
+  expect(engine.standing()).toEqual(looks.get('paper-notebook'))
+})
+
+test('這個 session 的選擇寫不進去時，主題照換並說出原因；新的 session 照樣沿用', async ($, on) => {
+  const engine = engineOn(on)
+  const { as, world } = sessionsOn(on)
+  as('對照')
+  const looks = await looksOf($, engine, [...THEMES, NONE])
+
+  for (const { name, label } of [...THEMES, NONE]) {
+    as(`換成 ${name}`)
+    await look($, THEMES.find(theme => theme.name !== name)!.name)
+    world.stateSet = { deny: '寫不了' }
+    const reply = await look($, name)
+    world.stateSet = undefined
+
+    expect(reply, name).toContain(`已換成「${label}」`)
+    expect(reply, name).toMatch(/這個對話.*寫不了/)
+    expect(engine.standing(), name).toEqual(looks.get(name))
+    expect(engine.status.at(-1), name).toBeUndefined()
+
+    const sets = engine.sets.length
+    as(`${name} 之後的`)
+    await start($)
+    expect(engine.sets.slice(sets), name).toEqual(name === NONE.name ? [] : [looks.get(name)])
+  }
+  // 回覆已經說了，不再跳通知。
+  expect(engine.toasts).toEqual([])
 })

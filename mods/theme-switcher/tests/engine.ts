@@ -38,6 +38,7 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
   const clock = mock.clock(on, { now: now.getTime() })
   const sets: ThemeSetArgs[] = []
   const status: (string | undefined)[] = []
+  const toasts: string[] = []
   const commands: CommandSpec[] = []
   const opened: string[] = []
   const world: {
@@ -81,6 +82,10 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
     status.push(e.text)
     return { value: undefined }
   })
+  on('ui.toast', (_, e) => {
+    toasts.push(e.text)
+    return { value: undefined }
+  })
   on('ui.log', () => ({ value: undefined }))
   on('session.start', (_, e) => {
     continued += 1
@@ -110,6 +115,8 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
     sets,
     /** 狀態列寫過的每一句。 */
     status,
+    /** 跳出過的通知。 */
+    toasts,
     /** 登記過的指令。 */
     commands,
     /** 開過的面板。 */
@@ -143,11 +150,13 @@ export function engineOn(on: On, now = new Date(2026, 11, 4, 12)) {
 export function sessionsOn(on: On) {
   const sessions = new Map<string, Map<string, { value: unknown; version: number }>>()
   let now = ''
+  const world: { stateGet?: { deny: string }; stateSet?: { deny: string } } = {}
   const nameOf = ({ key, id }: { key: string; id?: string }) => JSON.stringify([key, id])
   const held = (name: string) => sessions.get(now)?.get(name) ?? { value: undefined, version: 0 }
 
-  on('state.get', (_, e) => ({ value: held(nameOf(e)) as never }))
+  on('state.get', (_, e) => world.stateGet ?? { value: held(nameOf(e)) as never })
   on('state.set', (_, e) => {
+    if (world.stateSet !== undefined) return world.stateSet
     const { version } = held(nameOf(e))
     if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
     sessions.get(now)!.set(nameOf(e), { value: e.value, version: version + 1 })
@@ -155,6 +164,8 @@ export function sessionsOn(on: On) {
   })
 
   return {
+    /** $.state 讀寫得了嗎；測試可以改。 */
+    world,
     as(name: string) {
       now = name
       if (!sessions.has(name)) sessions.set(name, new Map())
@@ -205,5 +216,22 @@ export async function backdropOf(...asked: Parameters<typeof mountBackdrop>) {
 
   return svg?.props
 }
+
+/** 掛上 `/look` 打開的面板。 */
+export const mountPanel = ($: Engine, requestId: string, surface: RenderSurface = 'desktop') =>
+  $.ui.mount({
+    plugin: 'theme-switcher',
+    component: 'Pane',
+    requestId,
+    surface,
+    props: {
+      title: '主題',
+      isFocused: false,
+      bodyColumns: 40,
+      placement: 'dock',
+      scroll: { offset: 0, bodyRows: 20 },
+      view: {},
+    },
+  })
 
 export const start = ($: Engine) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

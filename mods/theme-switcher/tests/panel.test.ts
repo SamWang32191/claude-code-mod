@@ -1,25 +1,9 @@
-import { type Engine, expect, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { ATTEMPTS, engineOn, isStored, look, NONE, start } from './engine.js'
+import { ATTEMPTS, engineOn, isStored, look, mountPanel, NONE, sessionsOn, start } from './engine.js'
 
 const SURFACES = ['terminal', 'desktop', 'vscode', 'mobile'] as const
-
-const mountPanel = ($: Engine, requestId: string, surface: (typeof SURFACES)[number] = 'desktop') =>
-  $.ui.mount({
-    plugin: 'theme-switcher',
-    component: 'Pane',
-    requestId,
-    surface,
-    props: {
-      title: '主題',
-      isFocused: false,
-      bodyColumns: 40,
-      placement: 'dock',
-      scroll: { offset: 0, bodyRows: 20 },
-      view: {},
-    },
-  })
 
 type Panel = Awaited<ReturnType<typeof mountPanel>>
 
@@ -99,6 +83,39 @@ test('從面板換失敗時，狀態列說明原因，標記留在原本的主�
     await ui.press({ key: 'rainy-window' })
     expect(engine.status.at(-1), attempt.join('→')).toBeUndefined()
     expect((await buttonsOf(ui)).current, attempt.join('→')).toEqual(['rainy-window'])
+  }
+  await ui.unmount()
+})
+
+test('從面板換成功卻沒記住時跳出通知說明原因，狀態列照樣清掉；記住了就不通知', async ($, on) => {
+  const engine = engineOn(on)
+  const session = sessionsOn(on)
+  session.as('這個')
+  await start($)
+  const ui = await mountPanel($, 'look')
+
+  for (const { name, label } of [...THEMES, NONE]) {
+    for (const layer of ['跨 session', '這個 session'] as const) {
+      const where = `${name}：${layer}`
+      engine.plan(['lost'])
+      await look($, '雨窗')
+      expect(engine.status.at(-1), where).toBeDefined()
+      engine.toasts.length = 0
+
+      const reason = `${layer}寫不了`
+      engine.world.storeSet = layer === '跨 session' ? { deny: reason } : undefined
+      session.world.stateSet = layer === '這個 session' ? { deny: reason } : undefined
+      await ui.press({ key: name })
+
+      expect(engine.toasts, where).toEqual([expect.stringContaining(reason)])
+      expect(engine.toasts[0], where).toContain(label)
+      expect(engine.status.at(-1), where).toBeUndefined()
+
+      engine.world.storeSet = undefined
+      session.world.stateSet = undefined
+      await ui.press({ key: name })
+      expect(engine.toasts.length, where).toBe(1)
+    }
   }
   await ui.unmount()
 })
