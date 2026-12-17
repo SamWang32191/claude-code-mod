@@ -2,6 +2,7 @@
 // skill 自己的行為在 plugins/<plugin>/skills/<skill>/tests/，由 scripts/test.ts 跑。
 import { Glob } from 'bun'
 import { describe, expect, test } from 'bun:test'
+import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, join, relative } from 'node:path'
 
@@ -120,6 +121,25 @@ describe('repo 的結構', () => {
       expect(manifest.description).toBe(entry.description)
       expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/)
       expect(readme).toContain(`[\`${entry.name}\`](${entry.source.slice(2)})`)
+    }
+  })
+
+  // 移除或改名之後，README 很容易留下已經不存在的連結和指令。uninstall 例外：那是給還裝著舊版的人看的。
+  test('README 的連結和安裝、載入指令，指到的東西都在', async () => {
+    const readme = await Bun.file(join(ROOT, 'README.md')).text()
+    const names = ((await json('.claude-plugin/marketplace.json')).plugins as Entry[]).map(entry => entry.name)
+    const all = (pattern: RegExp) => [...readme.matchAll(pattern)].map(m => m[1]!)
+
+    const paths = [...all(/\]\((?!https?:|#)([^)#]+)/g), ...all(/--plugin-dir (\S+)/g)]
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) {
+      expect({ path, exists: existsSync(join(ROOT, path)) }).toEqual({ path, exists: true })
+    }
+
+    const installed = all(/plugin install (\S+)/g)
+    expect(installed.length).toBeGreaterThan(0)
+    for (const name of installed) {
+      expect(names).toContain(name)
     }
   })
 

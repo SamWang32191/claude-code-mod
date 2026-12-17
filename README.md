@@ -6,10 +6,15 @@
 
 | 名稱 | 說明 |
 | --- | --- |
-| [`theme-switcher`](mods/theme-switcher) | 一個 mod 收錄多個主題，在對話中隨時換：目前有雨窗（`rainy-window`）和紙本筆記（`paper-notebook`），外觀跟下面的同名 mod 相同。輸入 `/look` 打開面板，按一下就換；也可以直接打 `/look 雨窗` 或 `/look rainy-window`，Claude 回覆途中也能用。選擇會記住：這個對話立刻換，之後新開的對話也沿用，其他已經開著的對話不變；還沒選過時是雨窗。想回到 app 原本的外觀，在面板選「不套主題」，或打 `/look 不套主題`、`/look none`，這個選擇也會記住。一個對話只能有一個主題，不要跟下面的主題 mod 同時啟用，會互相蓋掉。主題只在 Claude 桌面和手機 app 顯示。 |
-| [`paper-notebook`](mods/paper-notebook) | 紙本筆記風主題：米黃紙張配色、點陣筆記本底紋、便利貼樣式的使用者訊息、明體（serif）內文與標題。亮色與暗色模式各有一套。主題只在 Claude 桌面 app 顯示。 |
-| [`chalkboard`](mods/chalkboard) | 黑板風主題：小時候教室裡的墨綠黑板，有木框、粉筆槽（粉筆和板擦），板面留著板擦擦過的痕跡和粉筆灰，右上角直寫當天日期和值日生座號。桌面版的黑板從側邊欄右邊開始，側邊欄底下是深色牆面。使用者訊息用粉筆框起來，強調色是彩色粉筆。只有暗色一套，不管 app 亮暗都是黑板。主題只在 Claude 桌面 app 顯示。 |
-| [`rainy-window`](mods/rainy-window) | 雨窗主題：整個視窗是一面雨夜的玻璃窗，窗外模糊的城市燈光集中在下緣和右側，中間壓暗留給文字；玻璃上掛著水珠，其中幾顆沿著玻璃慢慢滑落，開啟「減少動態」時是靜止的。使用者訊息是檯燈照亮的暖米色紙片，Claude 的回覆墊著深藍灰底，強調色是街燈的琥珀橘，內文用黑體。只有暗色一套，不管 app 亮暗都是雨夜。主題只在 Claude 桌面和手機 app 顯示。 |
+| [`theme-switcher`](mods/theme-switcher) | 一個 mod 收錄三個[主題](#主題)：雨窗、紙本筆記、黑板，在對話中隨時換。輸入 `/look` 打開面板，按一下就換；也可以直接打 `/look 雨窗` 或 `/look rainy-window`，Claude 回覆途中也能用。選擇會記住：這個對話立刻換，之後新開的對話也沿用，其他已經開著的對話不變；還沒選過時是雨窗。想回到 app 原本的外觀，在面板選「不套主題」，或打 `/look 不套主題`、`/look none`，這個選擇也會記住。主題只在 Claude 桌面和手機 app 顯示。 |
+
+### 主題
+
+| 名稱 | 說明 |
+| --- | --- |
+| 雨窗（`rainy-window`） | 整個視窗是一面雨夜的玻璃窗，窗外模糊的城市燈光集中在下緣和右側，中間壓暗留給文字；玻璃上掛著水珠，其中幾顆沿著玻璃慢慢滑落，開啟「減少動態」時是靜止的。使用者訊息是檯燈照亮的暖米色紙片，Claude 的回覆墊著深藍灰底，強調色是街燈的琥珀橘，內文用黑體。只有暗色一套，不管 app 亮暗都是雨夜。 |
+| 紙本筆記（`paper-notebook`） | 米黃紙張配色、點陣筆記本底紋、便利貼樣式的使用者訊息、明體（serif）內文與標題。亮色與暗色模式各有一套。 |
+| 黑板（`chalkboard`） | 小時候教室裡的墨綠黑板，有木框、粉筆槽（粉筆和板擦），板面留著板擦擦過的痕跡和粉筆灰，右上角直寫日期和值日生座號，用的是套用主題當下的日期。桌面版的黑板從側邊欄右邊開始，側邊欄底下是深色牆面。使用者訊息用粉筆框起來，強調色是彩色粉筆。只有暗色一套，不管 app 亮暗都是黑板。 |
 
 ## Skill plugins
 
@@ -28,25 +33,43 @@
 在 terminal 的 Claude Code 輸入：
 
 ```
-/plugin install paper-notebook --marketplace SamWang32191/claude-code-mod
+/plugin install theme-switcher --marketplace SamWang32191/claude-code-mod
 ```
 
 或在 shell 執行：
 
 ```bash
-claude plugin install paper-notebook --marketplace SamWang32191/claude-code-mod
+claude plugin install theme-switcher --marketplace SamWang32191/claude-code-mod
 ```
 
 第一次會問 `Add marketplace?`，按 `y`，再選安裝範圍（user scope 會套用到之後的每個 session）。
 
 在桌面 app（`/plugin` 無法使用）：點輸入框旁的 **+** → **Plugins** → **Add marketplace**，填 `SamWang32191/claude-code-mod`，再 **Add plugin**。
 
+### 從舊的主題 mod 改裝
+
+`paper-notebook`、`chalkboard`、`rainy-window` 以前是三個獨立的 mod，現在都收進 `theme-switcher`，外觀不變。裝過的話，先移除舊的，再安裝 `theme-switcher`：一個對話只能有一個主題，兩邊同時啟用會互相蓋掉。
+
+在 shell 執行（只移除裝過的；當初不是裝在 user scope 的，加上 `--scope project` 或 `--scope local`）：
+
+```bash
+claude plugin uninstall paper-notebook
+claude plugin uninstall chalkboard
+claude plugin uninstall rainy-window
+claude plugin marketplace update claude-code-mod
+claude plugin install theme-switcher --marketplace SamWang32191/claude-code-mod
+```
+
+在桌面 app：點輸入框旁的 **+** → **Plugins** → **Manage plugins**，移除舊的主題 mod，再照上面的方式安裝 `theme-switcher`。
+
+改裝後開新的對話，第一次會是雨窗，用 `/look` 換回原本的主題。
+
 ## 開發
 
 需要 [Bun](https://bun.sh) 和 Claude Code；skill plugin 的測試還需要 Python 3。本機直接從資料夾載入，不需安裝：
 
 ```bash
-claude --plugin-dir ./mods/paper-notebook
+claude --plugin-dir ./mods/theme-switcher
 claude --plugin-dir ./plugins/word-render --plugin-dir ./plugins/ui-ops-manual
 ```
 
