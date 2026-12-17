@@ -6,6 +6,11 @@
   "description": "自製的 Claude Code mod，以及改寫給 Claude Code 用的 skill 合集",
   "plugins": [
     {
+      "name": "theme-switcher",
+      "source": "./mods/theme-switcher",
+      "description": "主題切換：雨窗和紙本筆記兩個主題，在對話中用 /look 隨時換"
+    },
+    {
       "name": "paper-notebook",
       "source": "./mods/paper-notebook",
       "description": "紙本筆記風主題：米黃紙張、點陣底紋、便利貼訊息"
