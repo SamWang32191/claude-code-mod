@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { engineOn, look, NONE, sessionsOn, start } from './engine.js'
+import { engineOn, look, looksOf, NONE, sessionsOn, start } from './engine.js'
 
 const CHOICES = [...THEMES, NONE]
 
@@ -89,11 +89,7 @@ test('任意順序切換，包括換失敗的：生效的主題、重新載入�
   const engine = engineOn(on)
   const { as } = sessionsOn(on)
   as('對照')
-  const looks = new Map<string, unknown>()
-  for (const { name } of CHOICES) {
-    await look($, name)
-    looks.set(name, engine.standing())
-  }
+  const looks = await looksOf($, engine, CHOICES)
   expect(looks.get('none')).toBeUndefined()
   let opened = 0
 

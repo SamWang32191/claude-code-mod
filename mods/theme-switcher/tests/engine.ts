@@ -1,6 +1,8 @@
 import type { CommandSpec, On, RenderSurface, ThemeResult, ThemeSetArgs, UiOpenResult } from 'claude-code'
 import { type Engine, mock } from 'claude-code/testing'
 
+import { THEMES } from '../hooks/themes/index.js'
+
 /** $.theme.set 一次呼叫的結果。refused 是直接丟錯，例如舊版 app 不認得 style。 */
 export type Outcome = 'drawn' | 'waiting' | 'lost' | 'refused'
 
@@ -170,6 +172,38 @@ export async function look($: Engine, args = ''): Promise<string> {
   })
 
   return text ?? ''
+}
+
+/**
+ * 每個選擇換上之後生效的主題，從 `/look` 取得；「不套主題」是 undefined。
+ * 換完會停在 `choices` 的最後一個。
+ */
+export async function looksOf($: Engine, { standing }: { standing: () => unknown }, choices: readonly { name: string }[] = THEMES) {
+  const looks = new Map<string, unknown>()
+  for (const { name } of choices) {
+    await look($, name)
+    looks.set(name, standing())
+  }
+
+  return looks
+}
+
+/** 掛上 Backdrop，等於 app 來要 `plugin` 的這個場景。 */
+export const mountBackdrop = ($: Engine, scene: string, surface: 'desktop' | 'mobile', plugin = 'theme-switcher') =>
+  $.ui.mount({
+    plugin: 'theme-switcher',
+    component: 'Backdrop',
+    surface,
+    props: { scene, plugin, glass: { blur: 0, opacity: 0 } },
+  })
+
+/** app 畫這個場景時收到的 Svg；這個 mod 沒有畫就是 undefined。 */
+export async function backdropOf(...asked: Parameters<typeof mountBackdrop>) {
+  const ui = await mountBackdrop(...asked)
+  const svg = await ui.find({ type: 'Svg' })
+  await ui.unmount()
+
+  return svg?.props
 }
 
 export const start = ($: Engine) => $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })

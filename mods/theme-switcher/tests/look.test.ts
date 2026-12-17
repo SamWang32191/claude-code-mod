@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { ATTEMPTS, engineOn, isStored, look, NONE, start } from './engine.js'
+import { ATTEMPTS, engineOn, isStored, look, looksOf, NONE, start } from './engine.js'
 
 /** 規格列的名稱對照。 */
 const NAMES = [
@@ -83,11 +83,7 @@ test('名稱不認得時列出可用的名稱，主題和選擇不變', async ($
 test('任意順序切換，重新開始後的主題只取決於最後一次成功的選擇，送出的內容也不受之前的主題影響', async ($, on) => {
   const engine = engineOn(on)
   const { sets, status } = engine
-  const looks = new Map<string, unknown>()
-  for (const { name } of THEMES) {
-    await look($, name)
-    looks.set(name, sets.at(-1))
-  }
+  const looks = await looksOf($, engine)
   let stands = THEMES.at(-1)!.name
 
   for (const { name, label } of [...THEMES, ...THEMES]) {
@@ -123,15 +119,12 @@ test('任意順序切換，重新開始後的主題只取決於最後一次成�
 
 // 重新載入後 mod 自己的變數都不在了，只剩 $.state 裡的選擇，所以直接從那裡給。
 test('mod 重新載入後，沿用這個 session 選的主題；不認得的名稱當作這個 session 沒選過', async ($, on) => {
-  const { sets, store } = engineOn(on)
+  const engine = engineOn(on)
+  const { sets, store } = engine
   let held: string | undefined
   on('state.get', () => ({ value: { value: held, version: 1 } }))
 
-  const looks = new Map<string, unknown>()
-  for (const { name } of THEMES) {
-    await look($, name)
-    looks.set(name, sets.at(-1))
-  }
+  const looks = await looksOf($, engine)
 
   for (const { name } of THEMES) {
     held = name

@@ -1,34 +1,17 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { engineOn, start } from './engine.js'
+import { backdropOf, engineOn, start } from './engine.js'
 import { outlinesOf, overlaps, type Part, partsOf, type Size } from './geometry.js'
 
 const SCENE = 'rainy-window-night'
-
-const BACKDROP = {
-  plugin: 'theme-switcher',
-  component: 'Backdrop',
-  props: { scene: SCENE, plugin: 'theme-switcher', glass: { blur: 0, opacity: 0 } },
-} as const
 
 const PHONE: Size = { width: 390, height: 844 }
 const DESKTOP: Size = { width: 1440, height: 900 }
 
 const label = ({ width, height }: Size) => `${width}x${height}`
 
-/** 引擎收下的場景；不合規定的話 mount 會拒絕或找不到 Svg。 */
-async function sceneOn($: Engine, surface: 'desktop' | 'mobile') {
-  const ui = await $.ui.mount({ ...BACKDROP, surface })
-  const svg = await ui.find({ type: 'Svg' })
-  await ui.unmount()
-
-  return svg?.props
-}
-
-/** 場景的原始碼。 */
-async function drawOn($: Engine, surface: 'desktop' | 'mobile') {
-  return (await sceneOn($, surface))?.source as string | undefined
-}
+/** 場景的原始碼；不合規定的話 mount 會拒絕或找不到 Svg。 */
+const drawOn = async ($: Engine, surface: 'desktop' | 'mobile') => (await backdropOf($, SCENE, surface))?.source as string | undefined
 
 /** 場景裡每個套了 CSS 動畫的元件，連同它的動畫名稱。 */
 function movingParts(source: string): (Part & { animation: string })[] {
@@ -90,7 +73,7 @@ test('場景有動畫：有元件會一直往下滑', async $ => {
 
 // 沒有這個標示，desktop 會把場景當成一張圖，裡面的 CSS 動畫不保證會播。
 test('桌面把場景放進能播動畫的框', async $ => {
-  expect((await sceneOn($, 'desktop'))?.isInteractive).toBe(true)
+  expect((await backdropOf($, SCENE, 'desktop'))?.isInteractive).toBe(true)
 })
 
 // 開啟「減少動態」時，desktop 拿掉動畫、照標記直接畫，所以標記本身要是完整的靜止畫面。

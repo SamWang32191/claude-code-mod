@@ -1,18 +1,12 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { ATTEMPTS, engineOn, isStored, look, start } from './engine.js'
+import { ATTEMPTS, backdropOf, engineOn, isStored, look, mountBackdrop, start } from './engine.js'
 
 // 黑板每天都不一樣（日期、星期、值日生），所以不挑幾個日子看，而是把閏年的 366 天全畫一遍：
 // 黑板上的字只跟月、日、星期有關，這 366 天已經是它會遇到的每一個月日，
 // 所以下面的性質對「每一天」都成立，不只是對測到的那幾天。
 
 const SCENE = 'chalkboard-classroom'
-
-const BACKDROP = {
-  plugin: 'theme-switcher',
-  component: 'Backdrop',
-  props: { scene: SCENE, plugin: 'theme-switcher', glass: { blur: 0, opacity: 0 } },
-} as const
 
 /** 1 到 31 的國字，逐一寫出來當答案，不拿 mod 自己的換算來對。 */
 const CHINESE = [
@@ -49,13 +43,8 @@ function luminance(hex: string): number {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
 }
 
-async function drawOn($: Engine, surface: 'desktop' | 'mobile') {
-  const ui = await $.ui.mount({ ...BACKDROP, surface })
-  const svg = await ui.find({ type: 'Svg' })
-  await ui.unmount()
-
-  return svg?.props.source as string | undefined
-}
+/** 黑板場景的原始碼。 */
+const drawOn = async ($: Engine, surface: 'desktop' | 'mobile') => (await backdropOf($, SCENE, surface))?.source as string | undefined
 
 test('一年 366 天的每一天，黑板都畫得出來，日期、星期、值日生都對，字不會疊在一起', async ($, on) => {
   const { clock } = engineOn(on, new Date(2024, 0, 1, 12))
@@ -157,7 +146,7 @@ test('日期是換上黑板那一刻的：對話中途才換過去也是，之�
 test('重新套用黑板時，已經掛在畫面上的黑板跟著換日期', async ($, on) => {
   const { clock } = engineOn(on)
   await look($, '黑板')
-  const ui = await $.ui.mount({ ...BACKDROP, surface: 'desktop' })
+  const ui = await mountBackdrop($, SCENE, 'desktop')
 
   await clock.set(new Date(2026, 11, 5, 12).getTime())
   await look($, '黑板')

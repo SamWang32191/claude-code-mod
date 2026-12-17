@@ -1,21 +1,7 @@
-import { type Engine, expect, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { engineOn, look } from './engine.js'
-
-/** app 畫這個場景時，看到的 Svg。 */
-async function drawn($: Engine, scene: string, surface: 'desktop' | 'mobile', plugin = 'theme-switcher') {
-  const ui = await $.ui.mount({
-    plugin: 'theme-switcher',
-    component: 'Backdrop',
-    surface,
-    props: { scene, plugin, glass: false },
-  })
-  const svg = await ui.find({ type: 'Svg' })
-  await ui.unmount()
-
-  return svg?.props.source as string | undefined
-}
+import { backdropOf, engineOn, look } from './engine.js'
 
 /** mod 送出的主題用了哪個場景。 */
 const sceneOf = (set: { backdrop?: object } | undefined) =>
@@ -35,7 +21,7 @@ test('每個用到場景的主題，桌面和手機都畫得出自己的場景�
     scenes.push(scene)
 
     for (const surface of ['desktop', 'mobile'] as const) {
-      const source = await drawn($, scene, surface)
+      const source = (await backdropOf($, scene, surface))?.source as string | undefined
       expect(source, `${name} 在 ${surface}`).toBeDefined()
       expect(source!.length, `${name} 在 ${surface}`).toBeLessThanOrEqual(55_000)
     }
@@ -46,8 +32,8 @@ test('每個用到場景的主題，桌面和手機都畫得出自己的場景�
 })
 
 test('別的場景，和別的 mod 的同名場景，都交給底下的人畫', async $ => {
-  expect(await drawn($, 'lagoon', 'desktop')).toBeUndefined()
-  expect(await drawn($, 'rainy-window-night', 'desktop', 'rainy-window')).toBeUndefined()
+  expect(await backdropOf($, 'lagoon', 'desktop')).toBeUndefined()
+  expect(await backdropOf($, 'rainy-window-night', 'desktop', 'rainy-window')).toBeUndefined()
 })
 
 test('從雨窗換到紙本筆記後，不留下雨窗的場景和訊息樣式', async ($, on) => {

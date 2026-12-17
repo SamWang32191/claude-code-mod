@@ -1,24 +1,13 @@
-import { type Engine, expect, test } from 'claude-code/testing'
+import { expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { ATTEMPTS, engineOn, isStored, look, sessionsOn, start } from './engine.js'
-
-/** 每個主題送出的內容，從 `/look` 取得。 */
-async function looksOf($: Engine, sets: readonly unknown[]) {
-  const looks = new Map<string, unknown>()
-  for (const { name } of THEMES) {
-    await look($, name)
-    looks.set(name, sets.at(-1))
-  }
-
-  return looks
-}
+import { ATTEMPTS, engineOn, isStored, look, looksOf, sessionsOn, start } from './engine.js'
 
 test('新的 session 沿用上次成功套用的選擇；主題被拒時兩層選擇都不變', async ($, on) => {
   const engine = engineOn(on)
   const { as } = sessionsOn(on)
   as('對照')
-  const looks = await looksOf($, engine.sets)
+  const looks = await looksOf($, engine)
   let opened = 0
 
   // 每次都從另一個主題換過來，換失敗時才看得出選擇有沒有跟著變。
@@ -43,10 +32,11 @@ test('新的 session 沿用上次成功套用的選擇；主題被拒時兩層�
 })
 
 test('別的 session 換了主題，這個 session 重新載入仍用自己的：不管是自己選的，還是開始時沿用的', async ($, on) => {
-  const { sets, plan } = engineOn(on)
+  const engine = engineOn(on)
+  const { sets, plan } = engine
   const { as } = sessionsOn(on)
   as('對照')
-  const looks = await looksOf($, sets)
+  const looks = await looksOf($, engine)
   await look($, '雨窗')
 
   as('自己選的')
@@ -86,10 +76,11 @@ test('從沒選過就開始的 session，也不受別的 session 影響', async 
 })
 
 test('記住的名稱已經不存在時，當作沒選過', async ($, on) => {
-  const { sets, store } = engineOn(on)
+  const engine = engineOn(on)
+  const { sets, store } = engine
   const { as } = sessionsOn(on)
   as('對照')
-  const looks = await looksOf($, sets)
+  const looks = await looksOf($, engine)
   await look($, '紙本筆記')
   expect([...store.values()]).toEqual(['paper-notebook'])
   const [key] = [...store.keys()]
@@ -106,7 +97,7 @@ test('儲存區讀不了或寫不了時，主題照樣套用，session.start 照
   const engine = engineOn(on)
   const { as } = sessionsOn(on)
   as('對照')
-  const looks = await looksOf($, engine.sets)
+  const looks = await looksOf($, engine)
 
   engine.world.storeGet = { deny: '讀不了' }
   engine.world.storeSet = { deny: '寫不了' }
