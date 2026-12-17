@@ -1,10 +1,12 @@
 // 整個 repo 層級、不屬於單一 mod 或 skill plugin 的檢查。mod 自己的行為在 mods/<mod>/tests/，由 `claude plugin test` 跑；
 // skill 自己的行為在 plugins/<plugin>/skills/<skill>/tests/，由 scripts/test.ts 跑。
+import { Glob } from 'bun'
 import { describe, expect, test } from 'bun:test'
+import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join, relative } from 'node:path'
 
-import { colorsOf, generate, modsWithPalette, render, type Palette } from '../scripts/gen-colors.ts'
+import { colorsOf, generate, palettes, render, type Palette } from '../scripts/gen-colors.ts'
 import { makeColors } from '../tools/make-colors.js'
 
 const ROOT = join(import.meta.dir, '..')
@@ -17,25 +19,50 @@ const modNames = () => foldersIn('mods')
 type Entry = { name: string; source: string; description: string }
 
 describe('事先算好的顏色', () => {
-  test('每個 mod 的 colors.gen.ts 都是從現在的 palette.ts 算出來的，而且配色可以出貨', async () => {
+  test('每份 colors.gen.ts 都是從現在的配色算出來的，而且配色可以出貨', async () => {
     const results = await generate({ write: false })
 
-    expect(results.map(r => r.mod)).toEqual(await modNames())
-    for (const { mod, problems, isFresh } of results) {
-      expect({ mod, problems, isFresh }).toEqual({ mod, problems: [], isFresh: true })
+    expect([...new Set(results.map(r => r.mod))]).toEqual(await modNames())
+    for (const { name, problems, isFresh } of results) {
+      expect({ name, problems, isFresh }).toEqual({ name, problems: [], isFresh: true })
     }
   })
 
+  // 主題從登記的地方來，不寫死，加主題時不用改這裡。
+  // 放了配色卻忘了登記的主題，面板上看不到，mod 自己的測試也不會跑到它，所以兩邊要剛好一樣。
+  test('theme-switcher 登記的每個主題各有一份同名的配色，算到自己的主題資料夾，沒有多的', async () => {
+    const { THEMES } = (await import(join(MODS, 'theme-switcher/hooks/themes/index.ts'))) as { THEMES: readonly { name: string }[] }
+    const themes = THEMES.map(({ name }) => name).sort()
+    const found = palettes().filter(({ mod }) => mod === 'theme-switcher')
+
+    // 一個 mod 放多份配色：只剩一份或讀不到時，下面的比對就看不出什麼了。
+    expect(themes.length).toBeGreaterThan(1)
+    expect(found.map(({ name, source, file }) => [name, relative(MODS, source), relative(MODS, file)]).sort()).toEqual(
+      themes.map(theme => [
+        `theme-switcher/${theme}`,
+        `theme-switcher/palettes/${theme}.ts`,
+        `theme-switcher/hooks/themes/${theme}/colors.gen.ts`,
+      ]),
+    )
+  })
+
+  // 沒有配色的 colors.gen.ts 不會被上面的檢查看到，改壞了也不知道。
+  test('每份 colors.gen.ts 都有對應的配色', () => {
+    const onDisk = [...new Glob('*/hooks/**/colors.gen.ts').scanSync({ cwd: MODS })].sort()
+
+    expect(onDisk).toEqual(palettes().map(({ file }) => relative(MODS, file)).sort())
+  })
+
   test('對任何角色色，算好的 colors 都等於 makeColors 的結果，只是把訊息顏色接在同一個模式最後', async () => {
-    // 固定種子的亂數角色色，套在每個 mod 真正的配色上。
+    // 固定種子的亂數角色色，套在每一份真正的配色上。
     let state = 20261204
     const hex = () => {
       state = (state * 1103515245 + 12345) % 2 ** 31
       return `#${(state % 0x1000000).toString(16).padStart(6, '0')}`
     }
 
-    for (const mod of await modsWithPalette()) {
-      const { default: palette } = (await import(join(MODS, mod, 'palette.ts'))) as { default: Palette }
+    for (const { source } of palettes()) {
+      const { default: palette } = (await import(source)) as { default: Palette }
 
       for (let run = 0; run < 25; run += 1) {
         const roles = { accent: hex(), danger: hex(), success: hex(), warning: hex(), pro: hex() }
@@ -63,8 +90,8 @@ describe('事先算好的顏色', () => {
 describe('repo 的結構', () => {
   test('make-colors.js 只有 tools/ 這一份，mod 不再各帶一份、也不在載入時跑 makeColors', async () => {
     for (const mod of await modNames()) {
-      const hooks = await readdir(join(MODS, mod, 'hooks'))
-      expect(hooks.filter(name => name.startsWith('make-colors'))).toEqual([])
+      const hooks = await readdir(join(MODS, mod, 'hooks'), { recursive: true })
+      expect(hooks.filter(name => basename(name).startsWith('make-colors'))).toEqual([])
 
       for (const name of hooks.filter(name => /\.(tsx?|jsx?|mjs)$/.test(name))) {
         const source = await Bun.file(join(MODS, mod, 'hooks', name)).text()
@@ -91,6 +118,25 @@ describe('repo 的結構', () => {
       expect(manifest.description).toBe(entry.description)
       expect(manifest.version).toMatch(/^\d+\.\d+\.\d+$/)
       expect(readme).toContain(`[\`${entry.name}\`](${entry.source.slice(2)})`)
+    }
+  })
+
+  // 移除或改名之後，README 很容易留下已經不存在的連結和指令。uninstall 例外：那是給還裝著舊版的人看的。
+  test('README 的連結和安裝、載入指令，指到的東西都在', async () => {
+    const readme = await Bun.file(join(ROOT, 'README.md')).text()
+    const names = ((await json('.claude-plugin/marketplace.json')).plugins as Entry[]).map(entry => entry.name)
+    const all = (pattern: RegExp) => [...readme.matchAll(pattern)].map(m => m[1]!)
+
+    const paths = [...all(/\]\((?!https?:|#)([^)#]+)/g), ...all(/--plugin-dir (\S+)/g)]
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) {
+      expect({ path, exists: existsSync(join(ROOT, path)) }).toEqual({ path, exists: true })
+    }
+
+    const installed = all(/plugin install (\S+)/g)
+    expect(installed.length).toBeGreaterThan(0)
+    for (const name of installed) {
+      expect(names).toContain(name)
     }
   })
 

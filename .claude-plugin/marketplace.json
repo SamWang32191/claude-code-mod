@@ -6,19 +6,9 @@
   "description": "自製的 Claude Code mod，以及改寫給 Claude Code 用的 skill 合集",
   "plugins": [
     {
-      "name": "paper-notebook",
-      "source": "./mods/paper-notebook",
-      "description": "紙本筆記風主題：米黃紙張、點陣底紋、便利貼訊息"
-    },
-    {
-      "name": "chalkboard",
-      "source": "./mods/chalkboard",
-      "description": "黑板風主題：小時候教室的墨綠黑板，木框、粉筆槽、彩色粉筆"
-    },
-    {
-      "name": "rainy-window",
-      "source": "./mods/rainy-window",
-      "description": "雨窗主題：深夜的玻璃窗，窗外是模糊的城市燈光，水珠沿著玻璃慢慢滑落，訊息是檯燈下的米色紙片"
+      "name": "theme-switcher",
+      "source": "./mods/theme-switcher",
+      "description": "主題切換：雨窗、紙本筆記、黑板三個主題，在對話中用 /look 隨時換"
     },
     {
       "name": "ui-ops-manual",

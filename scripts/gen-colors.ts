@@ -1,13 +1,17 @@
-// 把每個 mod 的 palette.ts 算成 hooks/colors.gen.ts。
+// 把每個 mod 的配色算成 colors.gen.ts。一個 mod 有兩種放法：
+//
+//   mods/<mod>/palette.ts            → hooks/colors.gen.ts                  一個 mod 一份
+//   mods/<mod>/palettes/<主題>.ts    → hooks/themes/<主題>/colors.gen.ts    一個 mod 多份
 //
 // makeColors 只在這裡跑：mod 載入時直接拿算好的顏色，不用每個 session 重算一次，
 // 也不用每個 mod 各帶一份 1000 多行的 make-colors.js。
 // 桌面版會整套不畫的配色、看不清楚的訊息顏色，在這裡就擋下來，不會等到 session 開始才發現。
 //
-//   bun run gen          寫出每個 mod 的 hooks/colors.gen.ts
+//   bun run gen          寫出每份配色的 colors.gen.ts
 //   bun run gen --check  只比對；有檔案過期或配色不合格就 exit 1（測試會跑這個）
-import { readdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join, relative } from 'node:path'
+
+import { Glob } from 'bun'
 
 import { checkColors, makeColors } from '../tools/make-colors.js'
 
@@ -24,7 +28,8 @@ const CONTRAST_NOTE = / is \d+\.\d+:1 in (light|dark) mode; it needs /
 const ROOT = join(import.meta.dir, '..')
 const MODS = join(ROOT, 'mods')
 
-const HEADER = `// 由 scripts/gen-colors.ts 從 ../palette.ts 算出來，不要手改：改 palette.ts 後執行 \`bun run gen\`。
+/** source 是配色的位置，相對於 colors.gen.ts。 */
+const header = (source: string) => `// 由 scripts/gen-colors.ts 從 ${source} 算出來，不要手改：改 ${source.split('/').at(-1)} 後執行 \`bun run gen\`。
 import type { ThemeColors } from 'claude-code'
 `
 
@@ -77,26 +82,38 @@ export function colorsOf(palette: Palette) {
 }
 
 /** colors.gen.ts 的完整內容。 */
-export function render(colors: unknown): string {
-  return `${HEADER}\nexport const colors: ThemeColors = ${JSON.stringify(colors, null, 2)}\n`
+export function render(colors: unknown, source = '../palette.ts'): string {
+  return `${header(source)}\nexport const colors: ThemeColors = ${JSON.stringify(colors, null, 2)}\n`
 }
 
-/** 每個有 palette.ts 的 mod。 */
-export async function modsWithPalette(): Promise<string[]> {
-  const names = await readdir(MODS)
-  const found = await Promise.all(names.map(async name => ((await Bun.file(join(MODS, name, 'palette.ts')).exists()) ? name : undefined)))
-  return found.filter((name): name is string => name !== undefined).sort()
+/** 一份配色：屬於哪個 mod、檢查結果裡怎麼稱呼它、從哪個檔算到哪個檔。 */
+export type PaletteFile = { mod: string; name: string; source: string; file: string }
+
+/** 所有 mod 的每一份配色。 */
+export function palettes(): PaletteFile[] {
+  const found = ['*/palette.ts', '*/palettes/*.ts'].flatMap(pattern => [...new Glob(pattern).scanSync({ cwd: MODS })]).sort()
+
+  return found.map(path => {
+    const [mod, ...rest] = path.split(/[\\/]/) as [string, ...string[]]
+    const theme = rest.length > 1 ? rest.at(-1)!.replace(/\.ts$/, '') : undefined
+
+    return {
+      mod,
+      name: theme === undefined ? mod : `${mod}/${theme}`,
+      source: join(MODS, path),
+      file: join(MODS, mod, 'hooks', ...(theme === undefined ? [] : ['themes', theme]), 'colors.gen.ts'),
+    }
+  })
 }
 
-/** 每個 mod 的結果：問題、和磁碟上的 colors.gen.ts 是否一致。 */
+/** 每份配色的結果：問題、和磁碟上的 colors.gen.ts 是否一致。 */
 export async function generate({ write }: { write: boolean }) {
   const results = []
 
-  for (const mod of await modsWithPalette()) {
-    const { default: palette } = (await import(join(MODS, mod, 'palette.ts'))) as { default: Palette }
+  for (const { mod, name, source, file } of palettes()) {
+    const { default: palette } = (await import(source)) as { default: Palette }
     const { colors, problems } = colorsOf(palette)
-    const file = join(MODS, mod, 'hooks', 'colors.gen.ts')
-    const want = render(colors)
+    const want = render(colors, relative(dirname(file), source).replaceAll('\\', '/'))
     const onDisk = (await Bun.file(file).exists()) ? await Bun.file(file).text() : undefined
     const isFresh = onDisk === want
 
@@ -104,7 +121,7 @@ export async function generate({ write }: { write: boolean }) {
       await Bun.write(file, want)
     }
 
-    results.push({ mod, file, problems, isFresh: isFresh || (write && problems.length === 0) })
+    results.push({ mod, name, source, file, problems, isFresh: isFresh || (write && problems.length === 0) })
   }
 
   return results
@@ -114,16 +131,16 @@ if (import.meta.main) {
   const check = process.argv.includes('--check')
   let failed = false
 
-  for (const { mod, file, problems, isFresh } of await generate({ write: !check })) {
+  for (const { name, source, file, problems, isFresh } of await generate({ write: !check })) {
     for (const line of problems) {
-      console.error(`${mod}: ${line}`)
+      console.error(`${name}: ${line}`)
     }
     if (!isFresh) {
-      console.error(`${mod}: ${file} 跟 palette.ts 不一致，執行 \`bun run gen\`。`)
+      console.error(`${name}: ${file} 跟 ${source} 不一致，執行 \`bun run gen\`。`)
     }
     failed ||= problems.length > 0 || !isFresh
     if (problems.length === 0 && isFresh) {
-      console.log(`${mod}: ok`)
+      console.log(`${name}: ok`)
     }
   }
 
