@@ -46,7 +46,7 @@ claude plugin install theme-switcher --marketplace SamWang32191/claude-code-mod
 
 在桌面 app（`/plugin` 無法使用）：點輸入框旁的 **+** → **Plugins** → **Add marketplace**，填 `SamWang32191/claude-code-mod`，再 **Add plugin**。
 
-### 從舊的主題 mod 改裝
+### 從 `paper-notebook`、`chalkboard`、`rainy-window` 改裝
 
 `paper-notebook`、`chalkboard`、`rainy-window` 以前是三個獨立的 mod，現在都收進 `theme-switcher`，外觀不變。裝過的話，先移除舊的，再安裝 `theme-switcher`：一個對話只能有一個主題，兩邊同時啟用會互相蓋掉。
 
@@ -60,7 +60,7 @@ claude plugin marketplace update claude-code-mod
 claude plugin install theme-switcher --marketplace SamWang32191/claude-code-mod
 ```
 
-在桌面 app：點輸入框旁的 **+** → **Plugins** → **Manage plugins**，移除舊的主題 mod，再照上面的方式安裝 `theme-switcher`。
+在桌面 app：點輸入框旁的 **+** → **Plugins** → **Manage plugins**，移除 `paper-notebook`、`chalkboard`、`rainy-window` 這三個舊的 mod，再照上面的方式安裝 `theme-switcher`。
 
 改裝後開新的對話，第一次會是雨窗，用 `/look` 換回原本的主題。
 
