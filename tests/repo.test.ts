@@ -28,24 +28,21 @@ describe('事先算好的顏色', () => {
     }
   })
 
-  test('一個 mod 可以有多份配色，每一份算到自己的主題資料夾', () => {
+  // 主題從登記的地方來，不寫死，加主題時不用改這裡。
+  // 放了配色卻忘了登記的主題，面板上看不到，mod 自己的測試也不會跑到它，所以兩邊要剛好一樣。
+  test('theme-switcher 登記的每個主題各有一份同名的配色，算到自己的主題資料夾，沒有多的', async () => {
+    const { THEMES } = (await import(join(MODS, 'theme-switcher/hooks/themes/index.ts'))) as { THEMES: readonly { name: string }[] }
+    const themes = THEMES.map(({ name }) => name).sort()
     const found = palettes().filter(({ mod }) => mod === 'theme-switcher')
 
-    expect(found.map(({ name, source, file }) => [name, relative(MODS, source), relative(MODS, file)])).toEqual(
-      ['chalkboard', 'paper-notebook', 'rainy-window'].map(theme => [
+    // 一個 mod 放多份配色：只剩一份或讀不到時，下面的比對就看不出什麼了。
+    expect(themes.length).toBeGreaterThan(1)
+    expect(found.map(({ name, source, file }) => [name, relative(MODS, source), relative(MODS, file)]).sort()).toEqual(
+      themes.map(theme => [
         `theme-switcher/${theme}`,
         `theme-switcher/palettes/${theme}.ts`,
         `theme-switcher/hooks/themes/${theme}/colors.gen.ts`,
       ]),
-    )
-  })
-
-  // 放了配色卻忘了登記的主題，面板上看不到，mod 自己的測試也不會跑到它。
-  test('theme-switcher 的每份配色都登記成同名的主題', async () => {
-    const { THEMES } = (await import(join(MODS, 'theme-switcher/hooks/themes/index.ts'))) as { THEMES: readonly { name: string }[] }
-
-    expect(THEMES.map(({ name }) => `theme-switcher/${name}`).sort()).toEqual(
-      palettes().flatMap(({ mod, name }) => (mod === 'theme-switcher' ? [name] : [])).sort(),
     )
   })
 
