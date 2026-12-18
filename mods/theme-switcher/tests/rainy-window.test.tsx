@@ -1,6 +1,6 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { backdropOf, engineOn, start } from './engine.js'
+import { backdropOf, engineOn, mountBackdrop, start } from './engine.js'
 import { outlinesOf, overlaps, type Part, partsOf, type Size } from './geometry.js'
 
 const SCENE = 'rainy-window-night'
@@ -71,6 +71,30 @@ test('場景有動畫：有元件會一直往下滑', async $ => {
   expect(sliding.length).toBeGreaterThan(0)
 })
 
+// 水珠的折射和擦痕是 shader 畫的；app 不播 shader 時顯示它包著的那張 Svg。
+test('桌面和手機拿到的都是一層 shader，包著靜止的雨窗', async $ => {
+  for (const surface of ['desktop', 'mobile'] as const) {
+    const ui = await mountBackdrop($, SCENE, surface)
+    const shader = await ui.find({ type: 'Shader' })
+    const still = await ui.find({ type: 'Svg' })
+    await ui.unmount()
+
+    expect(shader, surface).toBeDefined()
+    expect(still?.props.source, surface).toBe(await drawOn($, surface))
+  }
+})
+
+// 同一個找法在沒有 shader 的主題上找不到東西，上面找到的才算數。
+test('黑板沒有 shader，只有一張 Svg', async $ => {
+  const ui = await mountBackdrop($, 'chalkboard-classroom', 'desktop')
+  const shader = await ui.find({ type: 'Shader' })
+  const still = await ui.find({ type: 'Svg' })
+  await ui.unmount()
+
+  expect(still).toBeDefined()
+  expect(shader).toBeUndefined()
+})
+
 // 沒有這個標示，desktop 會把場景當成一張圖，裡面的 CSS 動畫不保證會播。
 test('桌面把場景放進能播動畫的框', async $ => {
   expect((await backdropOf($, SCENE, 'desktop'))?.isInteractive).toBe(true)
@@ -90,7 +114,7 @@ test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而�
     }
   }
 
-  // 每一層的 x、y、transform 都算進去後，水珠和水痕整個都在視窗裡。
+  // 每一層的 x、y、transform 都算進去後，水珠和擦痕整個都在視窗裡。
   for (const size of [PHONE, DESKTOP]) {
     const outlines = outlinesOf(source, size)
 
@@ -115,8 +139,8 @@ test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而�
 })
 
 // 水珠的位置跟著視窗縮放、大小不變，所以窄窗最擠；中間和更寬的大小也各看幾個。
-// 細霧和斷在水痕裡的小水珠是裝飾，不算。
-test('靜止時大顆的水珠和水痕互不重疊', async $ => {
+// 細霧和斷在擦痕裡的小水珠是裝飾，不算。
+test('靜止時大顆的水珠和擦痕互不重疊', async $ => {
   const source = (await drawOn($, 'desktop'))!
   const sizes: Size[] = [
     PHONE,
@@ -134,7 +158,7 @@ test('靜止時大顆的水珠和水痕互不重疊', async $ => {
     expect(outlines.filter(isTrail).length, label(size)).toBeGreaterThan(0)
     expect(outlines.filter(o => !isTrail(o)).length, label(size)).toBeGreaterThan(1)
 
-    // 一顆滑過的水珠和它自己的水痕本來就連在一起，不比。
+    // 一顆滑過的水珠和它自己的擦痕本來就連在一起，不比。
     const collisions = outlines.flatMap((a, i) =>
       outlines
         .slice(i + 1)

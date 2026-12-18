@@ -305,9 +305,10 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Svg } = $.ui.resolve(e)
+    const { Shader, Svg } = $.ui.resolve(e)
     const at = await appliedAt($, theme)
+    const still = <Svg {...theme.scene.draw({ surface: e.surface, appliedAt: at === undefined ? undefined : new Date(at) })} />
 
-    return <Svg {...theme.scene.draw({ surface: e.surface, appliedAt: at === undefined ? undefined : new Date(at) })} />
+    return theme.scene.play?.(Shader, still) ?? still
   })
 }

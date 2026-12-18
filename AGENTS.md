@@ -2,7 +2,7 @@
 
 This repo overrides plugin-authoring's theme recipe: colors live in palette files, and `bun run gen` bakes each into a `colors.gen.ts` that the hooks module imports. A mod with one theme has `mods/<mod>/palette.ts` → `hooks/colors.gen.ts`; a mod with several has `mods/<mod>/palettes/<theme>.ts` → `hooks/themes/<theme>/colors.gen.ts`. `tools/make-colors.js` is the repo's single copy and runs only at gen time; when Claude Code updates, refresh it from the plugin-authoring skill folder and rerun `bun run gen`.
 
-In `theme-switcher`, a theme is its palette plus `hooks/themes/<theme>/theme.ts`, registered in `hooks/themes/index.ts`; `hooks/register.tsx` names no theme.
+In `theme-switcher`, a theme is its palette plus `hooks/themes/<theme>/theme.ts`, registered in `hooks/themes/index.ts`; `hooks/register.tsx` names no theme. A theme that plays a GPU shader over its scene wraps it in its own folder and hands the wrapper to `scene.play`; the SVG underneath is what shows wherever the shader does not play, so it stays a finished picture.
 
 Mod tests live in `mods/<mod>/tests/` and import only files inside that mod's folder; repo checks live in `tests/`. Done means `bun run test` exits 0.
 

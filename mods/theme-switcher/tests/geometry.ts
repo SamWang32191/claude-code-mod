@@ -1,4 +1,4 @@
-// 讀場景 SVG 的標記，算出每顆水珠和水痕在某個視窗大小裡真正畫在哪裡。
+// 讀場景 SVG 的標記，算出每顆水珠和擦痕在某個視窗大小裡真正畫在哪裡。
 // 只認得場景用到的寫法；遇到不認得的就丟錯，免得量錯了還以為沒問題。
 
 type Attributes = Record<string, string>
@@ -36,8 +36,8 @@ export function partsOf(source: string): Part[] {
 }
 
 /**
- * 大顆水珠和水痕的輪廓：放在用百分比定位的 <svg x y> 裡的每一條 <path>，
- * 直接寫的和 <use> 引用的都算。高光（ellipse）和水痕裡的小水珠（circle）不算。
+ * 大顆水珠和擦痕的輪廓：放在用百分比定位的 <svg x y> 裡的每一條 <path>，
+ * 直接寫的和 <use> 引用的都算。高光（ellipse）和擦痕裡的小水珠（circle）不算。
  */
 export function outlinesOf(source: string, size: Size): Outline[] {
   const parts = partsOf(source)
