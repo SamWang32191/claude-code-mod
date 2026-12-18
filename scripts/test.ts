@@ -3,7 +3,7 @@
 // 每個步驟各跑各的 process、互不相干，所以同時跑；結果照下面的順序印，跟一個一個跑時看到的一樣。
 // 只有需要 venv 的 Python 測試要等自己那個 skill 的 bootstrap.py 做完。
 //
-// 1. bun test：repo 層級的檢查（tests/），包括 colors.gen.ts 是否過期、配色能否出貨。
+// 1. bun test：repo 層級的檢查（tests/），包括 colors.gen.ts 和 scene.gen.ts 是否過期、配色能否出貨、有改動的 mod 和 skill plugin 有沒有升版本號。
 // 2. claude plugin validate：marketplace、每個 mod 和每個 skill plugin，引擎會拒絕的東西、型別錯誤（含測試檔）；有 warning 就算失敗。
 // 3. claude plugin test：每個 mod 自己的測試（mods/<mod>/tests/），跑在引擎的測試環境裡。
 // 4. Python 測試：每個 skill 自己的測試（plugins/<plugin>/skills/<skill>/tests/），一個檔案跑一次。

@@ -28,6 +28,15 @@ function isNewer(a: string, b: string): boolean {
   return at !== -1 && x[at]! > y[at]!
 }
 
+/**
+ * 這個 mod 或 skill plugin 是不是改了卻沒升版本號。
+ * changed 是分岔之後動過的檔案；was 是分岔時的版本號，那時還沒有這個 plugin 就是 undefined。
+ */
+function isUnshipped({ changed, was, version }: { changed: string[]; was: string | undefined; version: string }): boolean {
+  // 分岔時還沒有的是新的 plugin，第一版就是它的版本號。
+  return changed.length > 0 && was !== undefined && !isNewer(version, was)
+}
+
 describe('事先算好的顏色', () => {
   test('每份 colors.gen.ts 都是從現在的配色算出來的，而且配色可以出貨', async () => {
     const results = await generate({ write: false })
@@ -230,16 +239,26 @@ describe('版本號', () => {
 
     for (const folder of folders) {
       // 還沒 commit 的、還沒加進 git 的也算：push 之前就該看到。
-      const changed = `${git('diff', '--name-only', BASE, '--', folder)}${git('ls-files', '--others', '--exclude-standard', '--', folder)}`.trim()
+      const changed = `${git('diff', '--name-only', BASE, '--', folder)}${git('ls-files', '--others', '--exclude-standard', '--', folder)}`.split('\n').filter(Boolean)
       const before = git('show', `${BASE}:${folder}/.claude-plugin/plugin.json`)
-      // 分岔時還沒有的是新的 plugin，第一版就是它的版本號。
-      if (changed === '' || before === undefined) continue
-
+      const was = before === undefined ? undefined : (JSON.parse(before).version as string)
       const { version } = await json(join(folder, '.claude-plugin', 'plugin.json'))
-      const was = JSON.parse(before).version as string
 
-      expect({ folder, was, version, isNewer: isNewer(version, was) }).toEqual({ folder, was, version, isNewer: true })
+      expect({ folder, was, version, isUnshipped: isUnshipped({ changed, was, version }) }).toEqual({ folder, was, version, isUnshipped: false })
     }
+  })
+
+  test('有改動卻沒升版本號才算沒出貨', () => {
+    const changed = ['mods/x/hooks/register.tsx']
+
+    expect(isUnshipped({ changed, was: '0.2.3', version: '0.2.3' })).toBe(true)
+    expect(isUnshipped({ changed, was: '0.2.3', version: '0.2.2' })).toBe(true)
+    // 只改 plugin.json 別的欄位、版本號沒動，也是沒出貨。
+    expect(isUnshipped({ changed: ['mods/x/.claude-plugin/plugin.json'], was: '0.2.3', version: '0.2.3' })).toBe(true)
+
+    expect(isUnshipped({ changed, was: '0.2.3', version: '0.2.4' })).toBe(false)
+    expect(isUnshipped({ changed: [], was: '0.2.3', version: '0.2.3' })).toBe(false)
+    expect(isUnshipped({ changed, was: undefined, version: '0.1.0' })).toBe(false)
   })
 
   test('版本號一段一段照數字比，不是照字串比', () => {
