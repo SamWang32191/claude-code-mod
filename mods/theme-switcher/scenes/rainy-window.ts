@@ -1,7 +1,7 @@
-// 雨窗的場景：一張固定的 SVG，第一次有人要畫時才組，之後都用同一個字串。
-// 桌面和純終端機用不到它，載入 mod 時不該為它花時間：排水珠是整個 mod 載入時最貴的一段。
+// 雨窗的場景：一張固定的 SVG。這個檔不會被 mod 載入：`bun run gen` 用它組出 hooks/themes/rainy-window/scene.gen.ts。
+// 排水珠要幾毫秒，所以先組好，mod 載入時只拿現成的字串。
 //
-// 桌面 app 會在它上面播 rain.ts；手機、「減少動態」、shader 播不動的時候只看得到這一張，所以它自己要是完整的畫面。
+// 桌面 app 會在它上面播 shader（hooks/themes/rainy-window/rain.ts）；手機、「減少動態」、shader 播不動的時候只看得到這一張，所以它自己要是完整的畫面。
 //
 // 由遠到近五層：夜空 → 失焦的城市燈光 → 把中間壓暗的一層 → 玻璃上的霧 → 水珠。
 //
@@ -41,7 +41,7 @@ type Light = keyof typeof LIGHTS
 /**
  * 失焦的燈：[顏色, x, y, 半徑, 亮度]，座標在 1600×1000 的畫布上。右側是近的街燈和招牌，下緣一路往左越來越小越暗。
  *
- * rain.ts 的 LAMPS 是同一份，改這裡也要改那裡：桌面播 shader 時看到的是那一份，其他時候是這一份。
+ * hooks/themes/rainy-window/rain.ts 的 LAMPS 是同一份，改這裡也要改那裡：桌面播 shader 時看到的是那一份，其他時候是這一份。
  */
 export const LAMPS: readonly (readonly [Light, number, number, number, number])[] = [
   ['amber', 1508, 742, 40, 0.75],
@@ -382,7 +382,8 @@ function runner({ x, y, size, trail, tone }: Runner, index: number): string {
 
 // ── 整張場景 ──────────────────────────────────────────
 
-const build = () => `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+/** 完整的雨窗。 */
+export default (): string => `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
   <style>
     @keyframes fade{0%{opacity:0}9%{opacity:1}88%{opacity:1}100%{opacity:0}}${RUNNERS.map(motion).join('')}
   </style>
@@ -485,8 +486,3 @@ const build = () => `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height
     ${RUNNERS.map(runner).join('\n    ')}
   </g>
 </svg>`
-
-let built: string | undefined
-
-/** 完整的雨窗。第一次呼叫時組好，之後每次都是同一個字串。 */
-export const rainyWindow = (): string => (built ??= build())

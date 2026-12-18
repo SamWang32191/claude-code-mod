@@ -4,9 +4,9 @@ import { type Engine, mock } from 'claude-code/testing'
 import { THEMES } from '../hooks/themes/index.js'
 
 /** $.theme.set 一次呼叫的結果。refused 是直接丟錯，例如舊版 app 不認得 style。 */
-export type Outcome = 'drawn' | 'waiting' | 'lost' | 'refused'
+type Outcome = 'drawn' | 'waiting' | 'lost' | 'refused'
 
-export const OUTCOMES: readonly Outcome[] = ['drawn', 'waiting', 'lost', 'refused']
+const OUTCOMES: readonly Outcome[] = ['drawn', 'waiting', 'lost', 'refused']
 
 /** 設一次主題會遇到的結果：先設完整外觀，被拒才退回沒有 style 的版本。 */
 export const ATTEMPTS: readonly (readonly Outcome[])[] = OUTCOMES.flatMap(look =>

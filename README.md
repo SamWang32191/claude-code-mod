@@ -90,6 +90,7 @@ bun run gen
 1. 配色寫在 `mods/theme-switcher/palettes/<主題>.ts`，執行 `bun run gen`。
 2. 名稱、背景、訊息樣式和場景寫在 `mods/theme-switcher/hooks/themes/<主題>/theme.ts`。
    場景是一張 SVG；要在桌面 app 再播一層 GPU shader 的話，照雨窗的 `play.ts` 把它包起來，交給 `scene.play`。shader 不播的時候只顯示那張 SVG，所以 SVG 自己要是完整的畫面。
+   組起來要花時間的 SVG（像雨窗）寫在 `mods/theme-switcher/scenes/<主題>.ts`，`bun run gen` 會先組成 `hooks/themes/<主題>/scene.gen.ts`，mod 載入時直接用。
 3. 在 `mods/theme-switcher/hooks/themes/index.ts` 登記。
 
 切換的部分不用改，狀態列、切換和場景的測試會自動跑到新主題。
@@ -100,7 +101,13 @@ bun run gen
 bun run test
 ```
 
-一次跑完：`colors.gen.ts` 有沒有過期、marketplace、每個 mod 和每個 skill plugin 的 `claude plugin validate`（有 warning 也算失敗）、每個 mod 在 `tests/` 底下的測試（`claude plugin test`）、每個 skill 在 `tests/` 底下的 Python 測試。
+一次跑完：`colors.gen.ts`、`scene.gen.ts` 有沒有過期、有改動的 mod 和 skill plugin 有沒有升版本號（跟從 `origin/main` 分岔出來的那個 commit 比）、marketplace、每個 mod 和每個 skill plugin 的 `claude plugin validate`（有 warning 也算失敗）、每個 mod 在 `tests/` 底下的測試（`claude plugin test`）、每個 skill 在 `tests/` 底下的 Python 測試。
+
+要在每次 push 之前自動跑，啟用 repo 附的 pre-push hook（每個 clone 做一次）：
+
+```bash
+git config core.hooksPath .githooks
+```
 
 `ui-ops-manual` 的測試需要 Pillow 和 python-docx，第一次會從 PyPI 裝進 `.venv/`。`word-render` 有兩項測試會真的用 LibreOffice 渲染，本機沒有 LibreOffice 或 `pdftoppm` 時自動略過。
 

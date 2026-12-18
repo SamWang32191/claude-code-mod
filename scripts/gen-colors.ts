@@ -7,8 +7,8 @@
 // 也不用每個 mod 各帶一份 1000 多行的 make-colors.js。
 // 桌面版會整套不畫的配色、看不清楚的訊息顏色，在這裡就擋下來，不會等到 session 開始才發現。
 //
-//   bun run gen          寫出每份配色的 colors.gen.ts
-//   bun run gen --check  只比對；有檔案過期或配色不合格就 exit 1（測試會跑這個）
+//   bun run gen          寫出每份配色的 colors.gen.ts（連同 gen-scenes.ts 的場景）
+//   bun run gen --check  只比對；有檔案過期或配色不合格就 exit 1
 import { dirname, join, relative } from 'node:path'
 
 import { Glob } from 'bun'
@@ -34,7 +34,7 @@ import type { ThemeColors } from 'claude-code'
 `
 
 /** WCAG 2 的對比值。 */
-export function contrast(a: string, b: string): number {
+function contrast(a: string, b: string): number {
   const luminance = (hex: string) => {
     const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c =>
       c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4,
@@ -87,7 +87,7 @@ export function render(colors: unknown, source = '../palette.ts'): string {
 }
 
 /** 一份配色：屬於哪個 mod、檢查結果裡怎麼稱呼它、從哪個檔算到哪個檔。 */
-export type PaletteFile = { mod: string; name: string; source: string; file: string }
+type PaletteFile = { mod: string; name: string; source: string; file: string }
 
 /** 所有 mod 的每一份配色。 */
 export function palettes(): PaletteFile[] {

@@ -1,0 +1,4 @@
+#!/bin/sh
+# push 之前跑整個 repo 的檢查，沒過就不推。跑的是現在資料夾裡的檔案，不是要推的那個 commit。
+# 新 clone 要先啟用一次：git config core.hooksPath .githooks
+exec bun run test

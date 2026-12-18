@@ -7,10 +7,10 @@ type Attributes = Record<string, string>
 export type Part = { tag: string; attributes: Attributes; around: Attributes[] }
 
 export type Size = { width: number; height: number }
-export type Point = readonly [number, number]
+type Point = readonly [number, number]
 
 /** 畫出來的一塊：屬於哪個定位的 <svg>、包著它的每一層（含自己）、它的輪廓和外框。 */
-export type Outline = { place: Attributes; layers: Attributes[]; points: Point[]; bounds: Bounds }
+type Outline = { place: Attributes; layers: Attributes[]; points: Point[]; bounds: Bounds }
 
 type Bounds = { left: number; right: number; top: number; bottom: number }
 
