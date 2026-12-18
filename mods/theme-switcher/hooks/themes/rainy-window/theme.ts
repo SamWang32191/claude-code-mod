@@ -5,6 +5,12 @@ import { RAINY_WINDOW } from './scene.js'
 
 const SCENE = 'rainy-window-night'
 
+/**
+ * 桌面上 shader 準備好之前先看到的那一張：一片跟玻璃中間同色的深色。
+ * 放完整的雨窗的話，切進對話時會先看到它、再被 shader 的畫面換掉，像是慢半拍才起霧。
+ */
+const DARK = '<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" fill="#121a26"/></svg>'
+
 export const rainyWindow: Theme = {
   name: 'rainy-window',
   label: '雨窗',
@@ -45,12 +51,16 @@ export const rainyWindow: Theme = {
   },
   scene: {
     name: SCENE,
-    draw: () => ({
-      source: RAINY_WINDOW,
-      alt: '雨夜的玻璃窗，幾顆水珠慢慢往下滑，後面是模糊的城市燈光',
-      // desktop 才會把場景放進能播動畫的框，不然只當一張圖畫；場景本身不理滑鼠。
-      isInteractive: true,
-    }),
+    // 桌面的雨窗是 shader 畫的，底下只墊一片深色；手機不播 shader，畫完整的雨窗。
+    draw: ({ surface }) =>
+      surface === 'desktop'
+        ? { source: DARK, alt: '雨夜的玻璃窗' }
+        : {
+            source: RAINY_WINDOW,
+            alt: '雨夜的玻璃窗，幾顆水珠慢慢往下滑，後面是模糊的城市燈光',
+            // 放進能播動畫的框，不然只當一張圖畫；場景本身不理觸控。
+            isInteractive: true,
+          },
     play: playRain,
   },
 }

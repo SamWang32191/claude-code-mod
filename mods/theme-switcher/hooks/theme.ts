@@ -19,7 +19,7 @@ export type Theme = {
      * 在畫好的場景上面再播一層 shader，回傳要交給 app 的元件。
      *
      * shader 的檔名要寫死在 `<Shader module="...">` 上，所以由主題自己的檔案來包，切換的部分不經手。
-     * app 不播 shader 時（手機、「減少動態」、shader 太慢）只顯示 `still`，所以 `draw` 畫的要是完整的畫面。
+     * app 不播 shader 時（手機、「減少動態」、shader 太慢）只顯示 `still`；桌面上 shader 準備好之前也會先看到它。
      */
     play?: (Shader: ElementConstructor<ShaderProps>, still: SceneElement) => SceneElement
   }
