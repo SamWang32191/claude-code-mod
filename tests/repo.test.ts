@@ -3,10 +3,12 @@
 import { Glob } from 'bun'
 import { describe, expect, test } from 'bun:test'
 import { existsSync } from 'node:fs'
-import { readdir } from 'node:fs/promises'
+import { readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 
 import { colorsOf, generate, palettes, render, type Palette } from '../scripts/gen-colors.ts'
+import { generate as generateScenes, render as renderScene, scenes } from '../scripts/gen-scenes.ts'
 import { makeColors } from '../tools/make-colors.js'
 
 const ROOT = join(import.meta.dir, '..')
@@ -17,6 +19,14 @@ const foldersIn = async (path: string) => (await readdir(join(ROOT, path), { wit
 const modNames = () => foldersIn('mods')
 
 type Entry = { name: string; source: string; description: string }
+
+/** a 這個版本號是不是比 b 新。 */
+function isNewer(a: string, b: string): boolean {
+  const [x, y] = [a, b].map(version => version.split('.').map(Number)) as [number[], number[]]
+  const at = x.findIndex((part, i) => part !== y[i])
+
+  return at !== -1 && x[at]! > y[at]!
+}
 
 describe('事先算好的顏色', () => {
   test('每份 colors.gen.ts 都是從現在的配色算出來的，而且配色可以出貨', async () => {
@@ -83,6 +93,45 @@ describe('事先算好的顏色', () => {
         const text = render(colors)
         expect(JSON.parse(text.slice(text.indexOf('= ') + 2))).toEqual(colors)
       }
+    }
+  })
+})
+
+describe('事先組好的場景', () => {
+  test('每份 scene.gen.ts 都是從現在的場景檔組出來的', async () => {
+    const results = await generateScenes({ write: false })
+
+    // 雨窗有一個：一個都沒找到，就是這個測試看不到場景了。
+    expect(results.length).toBeGreaterThan(0)
+    for (const { name, isFresh } of results) {
+      expect({ name, isFresh }).toEqual({ name, isFresh: true })
+    }
+  })
+
+  // 沒有場景檔的 scene.gen.ts 不會被上面的檢查看到，改壞了也不知道。
+  test('每份 scene.gen.ts 都有對應的場景檔', () => {
+    const onDisk = [...new Glob('*/hooks/**/scene.gen.ts').scanSync({ cwd: MODS })].sort()
+
+    expect(onDisk).toEqual(scenes().map(({ file }) => relative(MODS, file)).sort())
+  })
+
+  test('對任何字串，寫成 scene.gen.ts 再載入，拿到的還是同一個字串', async () => {
+    // 固定種子的亂數字串，偏重 template literal 裡要跳脫的字。
+    let state = 20261218
+    const pick = <T>(from: readonly T[]) => {
+      state = (state * 1103515245 + 12345) % 2 ** 31
+      return from[state % from.length]!
+    }
+    const pieces = ['`', '\\', '$', '{', '}', '${', '\\`', '\\${', '\n', '\r\n', '<svg>', '雨', ' ', '\\n', '\\u0041', "'", '"']
+
+    for (let run = 0; run < 200; run += 1) {
+      const svg = Array.from({ length: pick([0, 1, 2, 5, 12, 40]) }, () => pick(pieces)).join('')
+      const file = join(tmpdir(), `scene-${process.pid}-${run}.gen.ts`)
+      await Bun.write(file, renderScene(svg, '../scenes/any.ts'))
+      const { scene } = (await import(file)) as { scene: string }
+      await rm(file)
+
+      expect({ run, scene }).toEqual({ run, scene: svg })
     }
   })
 })
@@ -160,5 +209,44 @@ describe('repo 的結構', () => {
         expect(names).toContain(dependency)
       }
     }
+  })
+})
+
+// 裝好的 plugin 留在快取裡的那一版，版本號沒變就不會更新：改了卻沒升版本號，等於沒出貨。
+describe('版本號', () => {
+  const git = (...args: string[]) => {
+    const { exitCode, stdout } = Bun.spawnSync(['git', ...args], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' })
+    return exitCode === 0 ? stdout.toString() : undefined
+  }
+  const BASE = 'origin/main'
+
+  test('比 origin/main 多了改動的 mod 和 skill plugin，版本號也比它新', async () => {
+    // 沒有 origin/main 就什麼都比不出來，不能當成通過。
+    expect(git('rev-parse', '--verify', '--quiet', BASE)).toBeDefined()
+
+    const folders = [...(await foldersIn('mods')).map(name => `mods/${name}`), ...(await foldersIn('plugins')).map(name => `plugins/${name}`)]
+    expect(folders.length).toBeGreaterThan(0)
+
+    for (const folder of folders) {
+      // 還沒 commit 的、還沒加進 git 的也算：push 之前就該看到。
+      const changed = `${git('diff', '--name-only', BASE, '--', folder)}${git('ls-files', '--others', '--exclude-standard', '--', folder)}`.trim()
+      const before = git('show', `${BASE}:${folder}/.claude-plugin/plugin.json`)
+      // origin/main 上沒有的是新的 plugin，第一版就是它的版本號。
+      if (changed === '' || before === undefined) continue
+
+      const { version } = await json(join(folder, '.claude-plugin', 'plugin.json'))
+      const was = JSON.parse(before).version as string
+
+      expect({ folder, was, version, isNewer: isNewer(version, was) }).toEqual({ folder, was, version, isNewer: true })
+    }
+  })
+
+  test('版本號一段一段照數字比，不是照字串比', () => {
+    expect(isNewer('0.2.10', '0.2.9')).toBe(true)
+    expect(isNewer('0.10.0', '0.9.9')).toBe(true)
+    expect(isNewer('1.0.0', '0.99.99')).toBe(true)
+    expect(isNewer('0.2.3', '0.2.3')).toBe(false)
+    expect(isNewer('0.2.3', '0.2.4')).toBe(false)
+    expect(isNewer('0.1.9', '0.2.0')).toBe(false)
   })
 })

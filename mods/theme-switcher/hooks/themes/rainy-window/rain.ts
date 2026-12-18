@@ -1,7 +1,7 @@
 // 雨窗在桌面 app 播的那一層：水珠折射後面的城市，滑過起霧的玻璃會留下擦痕。
 //
 // 這個檔不是一般的 TypeScript：引擎只讀不跑，把它編成 GPU 程式，所以只能 import 'claude-code/shader'。
-// app 不播它的時候顯示 scene.ts 那張 SVG；兩邊的城市燈光（LAMPS）要一樣，tests/rainy-window-city.test.ts 會比。
+// app 不播它的時候顯示 scene.gen.ts 那張 SVG（從 scenes/rainy-window.ts 組的）；兩邊的城市燈光（LAMPS）要一樣，repo 的 tests/shaders.test.ts 會比。
 //
 // 由遠到近：窗外的城市（city）→ 霧被擦掉多少（film）→ 玻璃（glass）→ 停著的水珠 → 滑落的水珠。
 import {

@@ -1,7 +1,7 @@
 import type { Theme } from '../../theme.js'
 import { colors } from './colors.gen.js'
 import { playRain } from './play.js'
-import { rainyWindow as scene } from './scene.js'
+import { scene } from './scene.gen.js'
 
 const SCENE = 'rainy-window-night'
 
@@ -56,7 +56,7 @@ export const rainyWindow: Theme = {
       surface === 'desktop'
         ? { source: DARK, alt: '雨夜的玻璃窗' }
         : {
-            source: scene(),
+            source: scene,
             alt: '雨夜的玻璃窗，幾顆水珠慢慢往下滑，後面是模糊的城市燈光',
             // 放進能播動畫的框，不然只當一張圖畫；場景本身不理觸控。
             isInteractive: true,

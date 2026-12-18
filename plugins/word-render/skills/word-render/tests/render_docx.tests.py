@@ -1,4 +1,3 @@
-import importlib.util
 import io
 import json
 import os
@@ -11,61 +10,17 @@ import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZIP_DEFLATED, ZipFile
 
-
-SCRIPT_PATH = Path(__file__).parents[1] / "scripts" / "render_docx.py"
-WORD_ADAPTER_PATH = Path(__file__).parents[1] / "scripts" / "render_with_word.ps1"
-
-
-def write_one_page_docx(output_path: Path) -> None:
-    content_types = '''<?xml version="1.0" encoding="UTF-8"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>'''
-    relationships = '''<?xml version="1.0" encoding="UTF-8"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>'''
-    document_xml = '''<?xml version="1.0" encoding="UTF-8"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-  <w:body>
-    <w:p><w:r><w:t>One-page Word renderer regression probe.</w:t></w:r></w:p>
-    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
-  </w:body>
-</w:document>'''
-    with ZipFile(output_path, "w", ZIP_DEFLATED) as document:
-        document.writestr("[Content_Types].xml", content_types)
-        document.writestr("_rels/.rels", relationships)
-        document.writestr("word/document.xml", document_xml)
-
-
-def write_two_page_docx(output_path: Path) -> None:
-    """A document whose second page exists only if every page is rendered."""
-
-    write_one_page_docx(output_path)
-    with ZipFile(output_path) as document:
-        parts = {name: document.read(name) for name in document.namelist()}
-    body = parts["word/document.xml"].decode("utf-8").replace(
-        "</w:p>",
-        '</w:p><w:p><w:r><w:br w:type="page"/><w:t>Second page.</w:t></w:r></w:p>',
-        1,
-    )
-    parts["word/document.xml"] = body.encode("utf-8")
-    with ZipFile(output_path, "w", ZIP_DEFLATED) as document:
-        for name, data in parts.items():
-            document.writestr(name, data)
-
-
-def load_renderer_module():
-    spec = importlib.util.spec_from_file_location("word_render_docx", SCRIPT_PATH)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
+from support import (
+    PNG_SIGNATURE,
+    REAL_PDFTOPPM,
+    REAL_SOFFICE,
+    SCRIPT_PATH,
+    WORD_ADAPTER_PATH,
+    load_renderer_module,
+    write_one_page_docx,
+    write_two_page_docx,
+)
 
 
 class RendererSelectionTests(unittest.TestCase):
@@ -646,11 +601,6 @@ class RendererSelectionTests(unittest.TestCase):
             self.assertEqual([], list(work_dir.glob("codex-word-job-*")))
 
 
-REAL_SOFFICE = load_renderer_module().resolve_soffice(None)
-REAL_PDFTOPPM = shutil.which("pdftoppm")
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-
-
 class MacosJobFilePropertyTests(unittest.TestCase):
     """The #9/#10 bugs as one property over any work directory, instead of one arrangement each.
 
@@ -812,46 +762,6 @@ class LibreOfficeFallbackTests(unittest.TestCase):
             self.assertEqual(b"%PDF", (output / "two-pages.pdf").read_bytes()[:4])
             self.assertIn("not a supported renderer", evidence["FallbackReason"])
             self.assertIsNone(evidence["WordAttemptError"])
-
-    @unittest.skipUnless(REAL_SOFFICE and REAL_PDFTOPPM, "requires LibreOffice and pdftoppm")
-    def test_word_failure_falls_back_to_libreoffice_and_records_the_word_error(self):
-        """QA notes must be able to say that Word was tried and why it was not used."""
-        with tempfile.TemporaryDirectory() as temporary_directory:
-            root = Path(temporary_directory)
-            source = root / "one-page.docx"
-            output = root / "output"
-            write_one_page_docx(source)
-            capability = self.renderer.WordCapability(
-                available=True,
-                backend="word-mac-applescript",
-                version="16.111.2",
-                converter_path=REAL_PDFTOPPM,
-            )
-            with patch.object(
-                self.renderer,
-                "run_macos_word",
-                side_effect=self.renderer.RenderError("Word for Mac render failed: access denied"),
-            ):
-                evidence = self.renderer.render(
-                    source,
-                    output,
-                    dpi=72,
-                    emit_pdf=False,
-                    platform_name="darwin",
-                    script_dir=Path(self.renderer.__file__).parent,
-                    soffice_path=REAL_SOFFICE,
-                    converter_path=REAL_PDFTOPPM,
-                    capability=capability,
-                    plan=self.renderer.RenderPlan("word", "word-mac-applescript"),
-                    fallback_policy="allow",
-                )
-
-            self.assertEqual("libreoffice", evidence["Renderer"])
-            self.assertEqual(1, evidence["PageCount"])
-            self.assertIn("access denied", evidence["WordAttemptError"])
-            self.assertIsNone(evidence["Pdf"])
-            self.assertFalse((output / "one-page.pdf").exists())
-            self.assertEqual(PNG_SIGNATURE, (output / "page-1.png").read_bytes()[:8])
 
     def test_deny_policy_stops_before_libreoffice_when_word_is_not_selected(self):
         """A strict caller must never get a LibreOffice render it did not allow."""

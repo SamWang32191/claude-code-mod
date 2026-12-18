@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { LAMPS } from '../mods/theme-switcher/hooks/themes/rainy-window/scene.ts'
+import { LAMPS } from '../mods/theme-switcher/scenes/rainy-window.ts'
 
 const ROOT = join(import.meta.dir, '..')
 
