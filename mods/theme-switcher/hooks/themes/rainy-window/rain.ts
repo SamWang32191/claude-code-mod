@@ -4,9 +4,10 @@
 // app 不播它的時候顯示 scene.gen.ts 那張 SVG（從 scenes/rainy-window.ts 組的）；兩邊的城市燈光（LAMPS）要一樣，repo 的 tests/shaders.test.ts 會比。
 //
 // 由遠到近：窗外的城市（city）→ 霧被擦掉多少（film）→ 玻璃（glass）→ 停著的水珠 → 滑落的水珠。
+// 滑落的水珠碰到停著的會把它吃掉：停著的那顆朝它伸過去、一下子被吸乾，水加到滑落的那顆身上。
 import {
-  type Buffer, abs, buffer, dt, exp, first, floor, fract, length, max, min, mix, mod, picture, shader, shapes, sin, size,
-  smoothstep, sqrt, step, table, time, vec2, vec3, vec4,
+  type Buffer, abs, buffer, clamp, dot, dt, exp, first, floor, fract, length, max, min, mix, mod, picture, range, shader, shapes,
+  sin, size, smoothstep, sqrt, step, table, time, vec2, vec3, vec4,
 } from 'claude-code/shader'
 
 const hash = (n: number): number => fract(sin(n * 12.9898 + 4.1414) * 43758.5453)
@@ -122,14 +123,60 @@ const cars = shapes({ count: 4, instances: 28, cover: 0.1, draw: 'strip', into: 
   return vec4(s.b.rgb * smoothstep(1, 0.65, d) * (0.7 + 0.3 * d) * s.b.a, 0)
 })
 
+// ── 停著的水珠在哪 ─────────────────────────
+// 停著的水珠不記狀態：位置和大小從編號算，還在不在看腳下的霧（film）。滑落的水珠要吃它，也是從這裡問。
+
+/** 停著的水珠排成的網格：一排 COLS 顆、共 ROWS 排。resting 和 swallow 的 instances 是兩個相乘。 */
+const COLS = 24
+const ROWS = 14
+
+/** 第 i 顆停著的水珠：x, y（0..1）, 長滿時的半徑, 網格的這個位置有沒有水珠（0 或 1）。 */
+const restingAt = (i: number): vec4 => {
+  const at = vec2(((i % COLS) + 0.2 + 0.6 * hash(i + 0.3)) / COLS, (floor(i / COLS) + 0.2 + 0.6 * hash(i * 1.7)) / ROWS)
+  const e = edge(at)
+  const h = hash(i * 2.9)
+  return vec4(at, mix(1.6, 2 + 8 * h * h * h * h, e), step(hash(i * 6.1), 0.07 + 0.93 * e))
+}
+
+/** 它還有多少水沒被吃（半徑）：腳下的霧被擦掉就是 0，回霧時慢慢長回來。 */
+const waterLeft = (drop: vec4): number => drop.z * drop.w * (1 - smoothstep(0.03, 0.35, film.sample(drop.xy, 0).x))
+
+/** 滑落的水珠邊緣壓進停著的水珠多深才算吃到：0 是剛碰到邊，1 是壓到它的中心。 */
+const BITE = 0.25
+
+/**
+ * 半徑 r 的滑落的水珠碰到 drop 了沒（0 或 1）。off 是從它到 drop 的點數，went 是它這一幀滑過的點數：
+ * 滑過的那一段都算，滑得快也不會跳過去。
+ *
+ * meal（加水）和 swallow（讓 drop 消失）都問這一個、給一樣的數字：兩邊答案只要不同，就會有水珠消失了卻沒加到水，或是加了兩次。
+ */
+const touches = (off: vec2, went: number, r: number, drop: vec4): number =>
+  step(length(vec2(off.x, off.y - clamp(off.y, 0, went))), r + drop.z * (1 - BITE))
+
+/** 在 at、半徑 r 的滑落的水珠這一幀吃到多少：碰到的每一顆停著的水珠的面積（半徑平方）加起來。 */
+const meal = (at: vec2, r: number, went: number): number => {
+  let got = 0
+  // 只看自己腳下和往外兩圈的網格位置：視窗寬 260 點以上，更遠的就碰不到
+  for (const k of range(25)) {
+    const gx = floor(at.x * COLS) + (k % 5) - 2
+    const gy = floor(at.y * ROWS) + floor(k / 5) - 2
+    const drop = restingAt(gx + gy * COLS)
+    const l = waterLeft(drop)
+    const onGrid = step(0, gx) * step(gx, COLS - 1) * step(0, gy) * step(gy, ROWS - 1)
+    got = got + l * l * onGrid * step(0.5, l) * touches(vec2((drop.xy - at) * size), went, r, drop)
+  }
+  return got
+}
+
 // ── 會滑的水珠 ─────────────────────────────
-// 一顆兩格：第 0 列是 x, y（0..1）, 半徑, 速度（點／秒）；第 1 列是 倒數, 第幾次, 目標速度, 開始滑的半徑
+// 一顆三個 texel：第 0 列是 x, y（0..1）, 半徑, 速度（點／秒）；第 1 列是 倒數, 第幾次, 目標速度, 開始滑的半徑；
+// 第 2 列是 吃到了但還沒長上去的面積, 這一幀拿去問 touches 的半徑
 
-
-const slidersNow: Buffer = buffer({ size: [9, 2], float: 32, filter: 'nearest' }, p => {
+const slidersNow: Buffer = buffer({ size: [9, 3], float: 32, filter: 'nearest' }, p => {
   const i = p.cell.x
   const a = slidersNow.at(vec2(i, 0))
   const b = slidersNow.at(vec2(i, 1))
+  let owed = slidersNow.at(vec2(i, 2)).x
   const t = min(dt, 0.1)
   let x = a.x
   let y = a.y
@@ -151,6 +198,7 @@ const slidersNow: Buffer = buffer({ size: [9, 2], float: 32, filter: 'nearest' }
     wait = 2 * h
     goal = 0
     ripe = 8 + 3 * hash(h * 37)
+    owed = 0
   } else if (r < ripe && goal < 0.5) {
     // 慢慢長大，重到撐不住才開始滑
     r = r + t * 0.3 * (0.6 + 0.8 * hash(i * 5.1 + n))
@@ -171,16 +219,23 @@ const slidersNow: Buffer = buffer({ size: [9, 2], float: 32, filter: 'nearest' }
     x = x + ((turn * turn * turn * 0.75 + 0.05 * wander(y * size.y / 9, i * 7.1)) * v * t) / size.x
     y = y - (v * t) / size.y
   }
-  return p.cell.y < 0.5 ? vec4(x, y, r, v) : vec4(wait, n, goal, ripe)
+  // 吃掉碰到的停著的水珠：面積相加，分幾幀長上去才不會跳一下。
+  // 同一幀稍後 swallow 用同樣的位置和 bite 把它們腳下的霧擦掉，下一幀就不會再算一次
+  const bite = r
+  owed = owed + meal(vec2(x, y), bite, v * t)
+  const gain = owed * (1 - exp(-t * 9))
+  r = min(16, sqrt(r * r + gain))
+  owed = owed - gain
+  return p.cell.y < 0.5 ? vec4(x, y, r, v) : p.cell.y < 1.5 ? vec4(wait, n, goal, ripe) : vec4(owed, bite, 0, 1)
 })
 
 // ── 玻璃上的霧被擦掉多少 ───────────────────
-// x 是擦掉的程度（約 25 秒回霧），y 是擦痕中線還留著的水
+// x 是擦掉的程度（約 25 秒回霧），y 是擦痕中線還留著的水，z 是這裡的水珠剛被吃掉、還在被吸過去：被吃時還剩幾成，0.3 秒內降到 0
 
 const film: Buffer = buffer({ scale: 0.75, float: 16 }, p => {
   const f = film.sample(p.uv, 0)
   const t = min(dt, 0.1)
-  return first ? vec4(0) : vec4(max(0, f.x - t / 25), max(0, f.y - t / 14), 0, 1)
+  return first ? vec4(0) : vec4(max(0, f.x - t / 25), max(0, f.y - t / 14), max(0, f.z - t / 0.3), 1)
 })
 
 const wipe = shapes({ count: 4, instances: 9, cover: 0.1, draw: 'strip', into: film }, (v, i) => {
@@ -195,6 +250,25 @@ const wipe = shapes({ count: 4, instances: 9, cover: 0.1, draw: 'strip', into: f
   const d = length(vec2(s.a.x, y))
   const m = smoothstep(1, 0.55, d)
   return vec4(m, m * smoothstep(0.5, 0.3, abs(s.a.x)), 0, m)
+})
+
+// 被吃掉的那一幀，把停著的水珠腳下的霧擦掉：meal 下一幀就不會再算它，它也要等約 25 秒後回霧才長回來。
+// 原地的霧也跟著清出一個小圓。
+const swallow = shapes({ count: 4, instances: COLS * ROWS, cover: 0.05, draw: 'strip', into: film }, (v, i) => {
+  const drop = restingAt(i)
+  const c = corner(v)
+  let hit = 0
+  for (const k of range(9)) {
+    const a = slidersNow.at(vec2(k, 0))
+    hit = max(hit, touches(vec2((drop.xy - a.xy) * size), a.w * min(dt, 0.1), slidersNow.at(vec2(k, 2)).y, drop))
+  }
+  const l = waterLeft(drop)
+  const r = max(drop.z, 2.5)
+  // 只擦還有水的：一直擦的話，貼著不動的水珠會讓它永遠停在「正在被吸」
+  return { at: vec2((drop.xy + (c * r) / size) * 2 - 1), a: vec4(c, l / drop.z, 0), hide: hit < 0.5 || l < 0.5 }
+}, s => {
+  const m = smoothstep(1, 0.6, length(s.a.xy))
+  return vec4(m, 0, m * s.a.z, m)
 })
 
 // ── 水珠的樣子 ─────────────────────────────
@@ -261,24 +335,39 @@ const glass = picture(p => {
   return vec4(mix(vec3(0.071, 0.102, 0.149), c, 0.12 + 0.88 * e) + grain, 1)
 })
 
-// 停著的水珠：被滑過的吃掉，回霧時慢慢長回來
-const resting = shapes({ count: 4, instances: 336, cover: 0.12, draw: 'strip' }, (v, i) => {
+// 停著的水珠：被滑落的吃掉，回霧時慢慢長回來
+const resting = shapes({ count: 4, instances: COLS * ROWS, cover: 0.12, draw: 'strip' }, (v, i) => {
   const c = corner(v)
-  const gx = i % 24
-  const gy = floor(i / 24)
-  const at = vec2((gx + 0.2 + 0.6 * hash(i + 0.3)) / 24, (gy + 0.2 + 0.6 * hash(i * 1.7)) / 14)
-  const e = edge(at)
-  const h = hash(i * 2.9)
-  const eaten = smoothstep(0.03, 0.35, film.sample(at, 0).x)
-  const r = mix(1.6, 2 + 8 * h * h * h * h, e) * (1 - eaten)
+  const drop = restingAt(i)
+  const sucked = film.sample(drop.xy, 0).z
+  // 剛被吃掉的那 0.3 秒還看得到：從被吃時的大小縮到沒有
+  const r = max(waterLeft(drop), drop.z * drop.w * sucked)
+  // 不記是誰吃的，當作是最近的那顆滑落的水珠：to 指向它，gap 是到它邊緣還差幾點
+  let to = vec2(0, -1)
+  let gap = 4000
+  for (const k of range(9)) {
+    const a = slidersNow.at(vec2(k, 0))
+    const off = vec2((a.xy - drop.xy) * size)
+    const closer = step(length(off) - a.z, gap)
+    to = vec2(mix(to, off, closer))
+    gap = min(gap, length(off) - a.z)
+  }
+  // 被吸的時候朝對方伸過去，尖端剛好搭進對方的邊，兩顆連成一個形狀；越縮越細長
+  const stretch = step(0.001, sucked) * clamp((gap + 2) / max(r, 0.5) - 1, 0, 1.5)
+  const pull = vec2((to / max(length(to), 0.01)) * stretch)
   const wide = 0.95 + 0.2 * hash(i * 4.3)
   return {
-    at: vec2((at + (c * vec2(r * wide, r)) / size) * 2 - 1),
-    a: vec4(c, at),
-    b: vec4(r, 0.25 + 0.75 * e, 0, 0),
-    hide: r < 0.5 || hash(i * 6.1) > 0.07 + 0.93 * e,
+    at: vec2((drop.xy + (c * vec2(r * wide, r) * (1 + stretch)) / size) * 2 - 1),
+    a: vec4(c * (1 + stretch), drop.xy),
+    b: vec4(r, 0.25 + 0.75 * edge(drop.xy), pull),
+    hide: r < 0.5,
   }
-}, s => vec4(lens(s.a.xy, s.a.zw, s.b.x) * s.b.y))
+}, s => {
+  // 朝 pull 那一側的半徑放大成 1 + |pull|，另一側還是圓的
+  const q = s.a.xy
+  const toward = max(0, dot(q, s.b.zw)) / max(length(q), 0.01)
+  return vec4(lens(vec2(q / (1 + toward)), s.a.zw, s.b.x) * s.b.y)
+})
 
 const sliding = shapes({ count: 4, instances: 9, cover: 0.08, draw: 'strip' }, (v, i) => {
   const a = slidersNow.at(vec2(i, 0))
@@ -292,4 +381,4 @@ const sliding = shapes({ count: 4, instances: 9, cover: 0.08, draw: 'strip' }, (
   return lens(q, s.a.zw, s.b.x)
 })
 
-export default shader({ fps: 30, passes: [city, lamps, sparks, cars, slidersNow, film, wipe, glass, resting, sliding] })
+export default shader({ fps: 30, passes: [city, lamps, sparks, cars, slidersNow, film, wipe, swallow, glass, resting, sliding] })
