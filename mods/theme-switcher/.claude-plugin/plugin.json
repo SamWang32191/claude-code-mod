@@ -1,1 +1,1 @@
-{ "name": "theme-switcher", "version": "0.1.0", "license": "MIT", "types": "./types/index.d.ts", "author": { "name": "SamWang32191" }, "description": "主題切換：雨窗、紙本筆記、黑板三個主題，在對話中用 /look 隨時換" }
+{ "name": "theme-switcher", "version": "0.2.0", "license": "MIT", "types": "./types/index.d.ts", "author": { "name": "SamWang32191" }, "description": "主題切換：雨窗、紙本筆記、黑板三個主題，在對話中用 /look 隨時換" }

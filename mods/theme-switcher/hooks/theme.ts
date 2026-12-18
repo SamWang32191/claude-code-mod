@@ -1,4 +1,4 @@
-import type { SvgProps, ThemeSetArgs, ThemeStyle } from 'claude-code'
+import type { ElementConstructor, RenderElement, ShaderProps, SvgProps, ThemeSetArgs, ThemeStyle } from 'claude-code'
 
 /** 一套主題的完整內容。切換的部分只認這份定義，不認得任何一個主題。 */
 export type Theme = {
@@ -15,8 +15,18 @@ export type Theme = {
     /** 跟 backdrop.scene 同一個名字，不能和別的主題重複。 */
     name: string
     draw: (at: SceneMoment) => SvgProps
+    /**
+     * 在畫好的場景上面再播一層 shader，回傳要交給 app 的元件。
+     *
+     * shader 的檔名要寫死在 `<Shader module="...">` 上，所以由主題自己的檔案來包，切換的部分不經手。
+     * app 不播 shader 時（手機、「減少動態」、shader 太慢）只顯示 `still`，所以 `draw` 畫的要是完整的畫面。
+     */
+    play?: (Shader: ElementConstructor<ShaderProps>, still: SceneElement) => SceneElement
   }
 }
+
+/** 交給 app 畫的元件。 */
+export type SceneElement = RenderElement
 
 /** 畫場景時知道的事。 */
 export type SceneMoment = {

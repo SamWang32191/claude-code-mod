@@ -1,5 +1,6 @@
 import type { Theme } from '../../theme.js'
 import { colors } from './colors.gen.js'
+import { playRain } from './play.js'
 import { RAINY_WINDOW } from './scene.js'
 
 const SCENE = 'rainy-window-night'
@@ -50,5 +51,6 @@ export const rainyWindow: Theme = {
       // desktop 才會把場景放進能播動畫的框，不然只當一張圖畫；場景本身不理滑鼠。
       isInteractive: true,
     }),
+    play: playRain,
   },
 }
