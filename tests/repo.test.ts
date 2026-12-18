@@ -218,11 +218,12 @@ describe('版本號', () => {
     const { exitCode, stdout } = Bun.spawnSync(['git', ...args], { cwd: ROOT, stdout: 'pipe', stderr: 'pipe' })
     return exitCode === 0 ? stdout.toString() : undefined
   }
-  const BASE = 'origin/main'
 
-  test('比 origin/main 多了改動的 mod 和 skill plugin，版本號也比它新', async () => {
-    // 沒有 origin/main 就什麼都比不出來，不能當成通過。
-    expect(git('rev-parse', '--verify', '--quiet', BASE)).toBeDefined()
+  test('從 origin/main 分岔之後改動過的 mod 和 skill plugin，版本號也比分岔時新', async () => {
+    // 跟分岔點比，不是跟 origin/main 最新的 commit 比：別人後來在 main 上升的版本，不算這個分支沒升。
+    // 沒有 origin/main 就找不到分岔點，什麼都比不出來，不能當成通過。
+    const BASE = git('merge-base', 'origin/main', 'HEAD')?.trim()
+    expect(BASE).toBeDefined()
 
     const folders = [...(await foldersIn('mods')).map(name => `mods/${name}`), ...(await foldersIn('plugins')).map(name => `plugins/${name}`)]
     expect(folders.length).toBeGreaterThan(0)
@@ -231,7 +232,7 @@ describe('版本號', () => {
       // 還沒 commit 的、還沒加進 git 的也算：push 之前就該看到。
       const changed = `${git('diff', '--name-only', BASE, '--', folder)}${git('ls-files', '--others', '--exclude-standard', '--', folder)}`.trim()
       const before = git('show', `${BASE}:${folder}/.claude-plugin/plugin.json`)
-      // origin/main 上沒有的是新的 plugin，第一版就是它的版本號。
+      // 分岔時還沒有的是新的 plugin，第一版就是它的版本號。
       if (changed === '' || before === undefined) continue
 
       const { version } = await json(join(folder, '.claude-plugin', 'plugin.json'))

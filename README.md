@@ -101,7 +101,7 @@ bun run gen
 bun run test
 ```
 
-一次跑完：`colors.gen.ts`、`scene.gen.ts` 有沒有過期、有改動的 mod 和 skill plugin 有沒有升版本號（跟 `origin/main` 比）、marketplace、每個 mod 和每個 skill plugin 的 `claude plugin validate`（有 warning 也算失敗）、每個 mod 在 `tests/` 底下的測試（`claude plugin test`）、每個 skill 在 `tests/` 底下的 Python 測試。
+一次跑完：`colors.gen.ts`、`scene.gen.ts` 有沒有過期、有改動的 mod 和 skill plugin 有沒有升版本號（跟從 `origin/main` 分岔出來的那個 commit 比）、marketplace、每個 mod 和每個 skill plugin 的 `claude plugin validate`（有 warning 也算失敗）、每個 mod 在 `tests/` 底下的測試（`claude plugin test`）、每個 skill 在 `tests/` 底下的 Python 測試。
 
 要在每次 push 之前自動跑，啟用 repo 附的 pre-push hook（每個 clone 做一次）：
 

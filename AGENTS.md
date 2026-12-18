@@ -8,7 +8,7 @@ In `theme-switcher`, a theme is its palette plus `hooks/themes/<theme>/theme.ts`
 
 Mod tests live in `mods/<mod>/tests/` and import only files inside that mod's folder; repo checks live in `tests/`. Done means `bun run test` exits 0.
 
-Ship every change to a mod or skill plugin with a bumped `version` in its `plugin.json`: installed copies stay on their cached version until it changes. `bun run test` compares each folder against `origin/main`.
+Ship every change to a mod or skill plugin with a bumped `version` in its `plugin.json`: installed copies stay on their cached version until it changes. `bun run test` compares each folder against the branch's merge-base with `origin/main`.
 
 `.githooks/pre-push` runs `bun run test` before every push; a fresh clone turns it on with `git config core.hooksPath .githooks`.
 
