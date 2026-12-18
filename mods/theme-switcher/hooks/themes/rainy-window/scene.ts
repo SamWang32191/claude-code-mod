@@ -1,4 +1,5 @@
-// 雨窗的場景：一張固定的 SVG，載入 mod 時組好一次，之後都用同一個字串。
+// 雨窗的場景：一張固定的 SVG，第一次有人要畫時才組，之後都用同一個字串。
+// 桌面和純終端機用不到它，載入 mod 時不該為它花時間：排水珠是整個 mod 載入時最貴的一段。
 //
 // 桌面 app 會在它上面播 rain.ts；手機、「減少動態」、shader 播不動的時候只看得到這一張，所以它自己要是完整的畫面。
 //
@@ -118,7 +119,7 @@ const SPARKS: readonly { light: Light; count: number; width: number; seed: numbe
   { light: 'blue', count: 14, width: 8, seed: 35 },
 ]
 
-const sparks = SPARKS.map(({ light, count, width, seed }) => {
+const sparks = () => SPARKS.map(({ light, count, width, seed }) => {
   const random = seeded(seed)
   let d = ''
 
@@ -146,12 +147,12 @@ function mist(seed: number, count: number): string {
 }
 
 const MIST = [
-  { id: 'mist-s', size: 2.4, d: mist(3, 760) },
-  { id: 'mist-m', size: 4.2, d: mist(5, 340) },
-  { id: 'mist-l', size: 6.6, d: mist(8, 130) },
+  { id: 'mist-s', size: 2.4, seed: 3, count: 760 },
+  { id: 'mist-m', size: 4.2, seed: 5, count: 340 },
+  { id: 'mist-l', size: 6.6, seed: 8, count: 130 },
 ]
 
-const mistDefs = MIST.map(({ id, d }) => `<path id="${id}" d="${d}"/>`).join('\n    ')
+const mistDefs = () => MIST.map(({ id, seed, count }) => `<path id="${id}" d="${mist(seed, count)}"/>`).join('\n    ')
 
 // 每一批畫兩次：一次是水珠本身，一次是左上角偏一點的亮點。
 const mistLayers = MIST.map(
@@ -233,10 +234,13 @@ const RUNNERS: readonly Runner[] = [
 ]
 
 /**
- * 排水珠時用的視窗大小：最小的手機，直拿和橫拿。
+ * 排水珠時用的視窗大小：保證不重疊的範圍裡最擠的兩個，直的和橫的。
  *
  * 位置是百分比、大小是固定點數，所以視窗越大，水珠之間只會離得越遠：
- * 在這兩個大小不重疊，比其中一個更寬、更高的視窗就都不會重疊。
+ * 在這兩個大小不重疊，寬和高都不比其中一個小的視窗就都不會重疊。
+ *
+ * 更小的不保證。這不是最小的手機：360×640、320×568 上，RUNNERS 裡 (91, 70) 那條長擦痕會碰到 (89, 19) 的水珠；
+ * 那兩顆是手擺的，不歸這裡的避讓管。
  */
 const TIGHTEST = [
   { width: 360, height: 667 },
@@ -253,28 +257,49 @@ function boxes({ size, trail }: Placed) {
   return trail === undefined ? [drop] : [drop, { side: 3.6 * size + 2, up: trail, down: 0 }]
 }
 
-/** 兩顆水珠（連同擦痕）在某個視窗大小會不會碰到。 */
-function touches(a: Placed, b: Placed, { width, height }: (typeof TIGHTEST)[number]): boolean {
-  const [dx, dy] = [((a.x - b.x) / 100) * width, ((a.y - b.y) / 100) * height]
+/** 一顆水珠的位置和它佔的方框。方框只看大小和擦痕，先算好，比對時不用每次重算。 */
+type Boxed = { x: number; y: number; boxes: ReturnType<typeof boxes> }
 
-  return boxes(a).some(p => boxes(b).some(q => Math.abs(dx) < p.side + q.side && dy < p.up + q.down && -dy < q.up + p.down))
+const boxed = (placed: Placed): Boxed => ({ x: placed.x, y: placed.y, boxes: boxes(placed) })
+
+/** 兩顆水珠（連同擦痕）在某個視窗大小會不會碰到。 */
+function touches(a: Boxed, b: Boxed, { width, height }: (typeof TIGHTEST)[number]): boolean {
+  const dx = Math.abs(((a.x - b.x) / 100) * width)
+  const dy = ((a.y - b.y) / 100) * height
+
+  // 排一次水珠要比幾十萬次，所以寫成迴圈，不替每次比對配置閉包。
+  for (const p of a.boxes) {
+    for (const q of b.boxes) {
+      if (dx < p.side + q.side && dy < p.up + q.down && -dy < q.up + p.down) return true
+    }
+  }
+
+  return false
 }
 
 /** 右側和下緣的水珠，加上零星幾顆在左邊和上緣。 */
-const EDGE_DROPS: readonly Drop[] = (() => {
+function edgeDrops(): readonly Drop[] {
   const random = seeded(42)
   const shapes: readonly Shape[] = ['round', 'squat', 'round', 'tall']
   const drops: Drop[] = []
+  const taken = [...CALM_DROPS, ...RUNNERS].map(boxed)
   // 碰到別顆水珠或擦痕就換個地方再試：真的水珠碰在一起會併成一顆，不會疊著。
   const add = (size: number, spot: () => readonly [number, number]) => {
     for (let tries = 0; tries < 60; tries += 1) {
       const [x, y] = spot()
-      const isTaken = [...CALM_DROPS, ...RUNNERS, ...drops].some(other => TIGHTEST.some(view => touches({ x, y, size }, other, view)))
+      const here = boxed({ x, y, size })
+      let isTaken = false
+      for (let i = 0; i < taken.length && !isTaken; i += 1) {
+        isTaken = touches(here, taken[i]!, TIGHTEST[0]!) || touches(here, taken[i]!, TIGHTEST[1]!)
+      }
       if (isTaken) continue
 
       const shape = shapes[Math.floor(random() * shapes.length)]!
       const tone = y > 45 && random() < 0.6 ? 'glow' : 'cool'
-      drops.push({ shape, tone, x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), size: Number(size.toFixed(2)) })
+      const drop: Drop = { shape, tone, x: Number(x.toFixed(1)), y: Number(y.toFixed(1)), size: Number(size.toFixed(2)) }
+      drops.push(drop)
+      // 之後的水珠是跟記下來的（四捨五入過的）位置比，跟畫出來的一致。
+      taken.push(boxed(drop))
       return
     }
   }
@@ -287,7 +312,7 @@ const EDGE_DROPS: readonly Drop[] = (() => {
   for (let i = 0; i < 6; i += 1) add(size(0.5), () => [random() * 6, 48 + random() * 36])
 
   return drops
-})()
+}
 
 /**
  * 一趟的步調：[時間, 走了多遠]，都是 0 到 1。真的水珠不是等速，會黏住、再滑一段，
@@ -357,7 +382,7 @@ function runner({ x, y, size, trail, tone }: Runner, index: number): string {
 
 // ── 整張場景 ──────────────────────────────────────────
 
-export const RAINY_WINDOW = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
+const build = () => `<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%">
   <style>
     @keyframes fade{0%{opacity:0}9%{opacity:1}88%{opacity:1}100%{opacity:0}}${RUNNERS.map(motion).join('')}
   </style>
@@ -413,7 +438,7 @@ export const RAINY_WINDOW = `<svg xmlns="http://www.w3.org/2000/svg" width="100%
       <stop offset="1" stop-color="#0a1019" stop-opacity="0.42"/>
     </linearGradient>
     ${dropDefs}
-    ${mistDefs}
+    ${mistDefs()}
   </defs>
 
   <!-- 夜空 -->
@@ -425,7 +450,7 @@ export const RAINY_WINDOW = `<svg xmlns="http://www.w3.org/2000/svg" width="100%
     <ellipse cx="1480" cy="820" rx="520" ry="420" fill="url(#haze)"/>
     <ellipse cx="900" cy="1010" rx="900" ry="190" fill="url(#haze)"/>
     <g filter="url(#near)" fill="none" stroke-linecap="round" opacity="0.5">
-      ${sparks}
+      ${sparks()}
     </g>
     <g filter="url(#near)">
       ${lamps}
@@ -452,7 +477,7 @@ export const RAINY_WINDOW = `<svg xmlns="http://www.w3.org/2000/svg" width="100%
     ${CALM_DROPS.map(dropAt).join('\n    ')}
   </g>
   <g>
-    ${EDGE_DROPS.map(dropAt).join('\n    ')}
+    ${edgeDrops().map(dropAt).join('\n    ')}
   </g>
 
   <!-- 滑過的水珠和擦痕 -->
@@ -460,3 +485,8 @@ export const RAINY_WINDOW = `<svg xmlns="http://www.w3.org/2000/svg" width="100%
     ${RUNNERS.map(runner).join('\n    ')}
   </g>
 </svg>`
+
+let built: string | undefined
+
+/** 完整的雨窗。第一次呼叫時組好，之後每次都是同一個字串。 */
+export const rainyWindow = (): string => (built ??= build())

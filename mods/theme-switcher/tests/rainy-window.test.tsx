@@ -142,18 +142,40 @@ test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而�
   }
 })
 
-// 水珠的位置跟著視窗縮放、大小不變，所以窄窗最擠；中間和更寬的大小也各看幾個。
+// 水珠的位置跟著視窗縮放、大小不變，所以窄窗最擠。場景保證的範圍是「不比 360×667 小，或不比 667×360 小」：
+// 位置是百分比，視窗變寬、變高時兩顆之間只會更遠，所以這兩個角落不重疊，整個範圍就都不重疊。
+// 這裡除了兩個角落和幾個常見的大小，再從範圍裡固定種子抽一批，守著這個推論。
+// 範圍外不保證：360×640、320×568 這些更矮的手機上，(91%, 70%) 那條長擦痕會碰到 (89%, 19%) 的水珠。
 // 細霧和斷在擦痕裡的小水珠是裝飾，不算。
-test('靜止時大顆的水珠和擦痕互不重疊', async $ => {
+test('不比 360×667 或 667×360 小的視窗裡，靜止時大顆的水珠和擦痕互不重疊', async $ => {
   const source = (await drawOn($, 'mobile'))!
+  let state = 20261218
+  const random = () => {
+    state = (state * 1103515245 + 12345) % 2 ** 31
+    return state / 2 ** 31
+  }
   const sizes: Size[] = [
     PHONE,
     DESKTOP,
     { width: 360, height: 667 },
+    { width: 667, height: 360 },
     { width: 844, height: 390 },
     { width: 768, height: 1024 },
     { width: 1024, height: 700 },
     { width: 3440, height: 1440 },
+    // 貼著範圍邊緣的：只有一邊比角落大。
+    ...[0, 1, 2, 3, 4, 5].flatMap(() => [
+      { width: 360, height: Math.round(667 + random() * 1500) },
+      { width: Math.round(360 + random() * 1500), height: 667 },
+      { width: 667, height: Math.round(360 + random() * 300) },
+      { width: Math.round(667 + random() * 3000), height: 360 },
+    ]),
+    // 範圍裡面的：直的和橫的各半。
+    ...Array.from({ length: 24 }, (_, i) =>
+      i % 2 === 0
+        ? { width: Math.round(360 + random() * 1000), height: Math.round(667 + random() * 1000) }
+        : { width: Math.round(667 + random() * 3000), height: Math.round(360 + random() * 1200) },
+    ),
   ]
 
   for (const size of sizes) {

@@ -68,6 +68,23 @@ test('中文名、英文名都換到同一個主題，不分大小寫，忽略�
   expect(opened).toEqual([])
 })
 
+// `/look` 把打的字去掉前後空白、轉成小寫，再跟名稱和中文名逐字比；選擇記的也是名稱。
+// 所以名稱和中文名自己要已經是那個樣子，而且互不相同，不然有的選擇會永遠打不出來，或打了換到別的。
+test('每個選擇的英文名、中文名都是打得出來的寫法，全部互不相同', () => {
+  const choices = [...THEMES, NONE]
+  const typed = choices.flatMap(({ name, label }) => [name, label])
+
+  for (const text of typed) {
+    expect(text).not.toBe('')
+    expect(text.trim().toLowerCase(), text).toBe(text)
+  }
+  expect(new Set(typed).size).toBe(typed.length)
+  // 記住的名稱要能當成 `/look` 的參數原樣打回來。
+  for (const { name } of choices) {
+    expect(name, name).toMatch(/^[a-z0-9-]+$/)
+  }
+})
+
 test('名稱不認得時列出可用的名稱，主題和選擇不變', async ($, on) => {
   const { sets, status } = engineOn(on)
   await look($, '紙本筆記')

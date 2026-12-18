@@ -651,6 +651,103 @@ REAL_PDFTOPPM = shutil.which("pdftoppm")
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
+class MacosJobFilePropertyTests(unittest.TestCase):
+    """The #9/#10 bugs as one property over any work directory, instead of one arrangement each.
+
+    Whatever is in the work directory when a render starts, and however old the source is:
+    the render removes job files past the stale line plus its own two files, and nothing else.
+    """
+
+    def setUp(self):
+        self.renderer = load_renderer_module()
+
+    def test_any_work_directory_loses_only_day_old_job_files_and_the_renders_own(self):
+        import random
+
+        random_source = random.Random(20261218)
+        prefix = self.renderer.MACOS_JOB_FILE_PREFIX
+        # Where the line sits is the script's choice, as long as a slow render's hour-old files
+        # stay on the safe side of it.
+        stale = self.renderer.MACOS_STALE_JOB_FILE_SECONDS
+        an_hour = 60 * 60
+        self.assertGreater(stale, 2 * an_hour)
+        # Ages on both sides of the line.  None sits within a minute of it: the render reads the
+        # clock itself, a moment after the test does.
+        ages = [0, 30, an_hour, stale - 60, stale + 60, 2 * stale, 400 * stale]
+        other_names = ["policy.md", "notes.txt", "word-job-1.pdf", "x-codex-word-job-1.pdf", "Codex-Word-Job-1.pdf"]
+        capability = self.renderer.WordCapability(
+            available=True,
+            backend="word-mac-applescript",
+            version="16.111.2",
+            converter_path="/usr/bin/pdftoppm",
+        )
+
+        for case in range(40):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as temporary_directory:
+                root = Path(temporary_directory)
+                source = root / "source.docx"
+                source.write_bytes(b"DOCX")
+                # A source of any age: its copy must never look like a leftover (the copy2 bug).
+                source_age = random_source.choice(ages)
+                os.utime(source, (time.time() - source_age,) * 2)
+                output = root / "output"
+                output.mkdir()
+                work_dir = root / "word-render"
+                work_dir.mkdir()
+
+                expected = set()
+                for index in range(random_source.randint(0, 8)):
+                    is_job_file = random_source.random() < 0.6
+                    name = (
+                        f"{prefix}{random_source.getrandbits(128):032x}{random_source.choice(['.pdf', '.docx', ''])}"
+                        if is_job_file
+                        else f"{index}-{random_source.choice(other_names)}"
+                    )
+                    age = random_source.choice(ages)
+                    path = work_dir / name
+                    path.write_bytes(b"x")
+                    os.utime(path, (time.time() - age,) * 2)
+                    if not (is_job_file and age > stale):
+                        expected.add(name)
+
+                seen_by_word = []
+                fails = random_source.random() < 0.3
+
+                def fake_run(command):
+                    if command[0] == "osascript":
+                        # While Word works, a second render starts in the same directory and
+                        # cleans up: this render's files must survive it.
+                        self.renderer.remove_stale_macos_job_files(work_dir)
+                        seen_by_word.append({path.name for path in work_dir.iterdir()})
+                        if fails:
+                            return subprocess.CompletedProcess(command, 1, "", "Word refused")
+                        Path(command[-1]).write_bytes(b"PDF")
+                    else:
+                        Path(f"{command[-1]}-1.png").write_bytes(b"PNG")
+                    return subprocess.CompletedProcess(command, 0, "", "")
+
+                with (
+                    patch.object(self.renderer, "macos_word_work_dir", return_value=work_dir),
+                    patch.object(self.renderer, "run_command", side_effect=fake_run),
+                ):
+                    try:
+                        self.renderer.run_macos_word(capability, source, output, dpi=96, emit_pdf=False)
+                    except self.renderer.RenderError:
+                        self.assertTrue(fails)
+                    else:
+                        self.assertFalse(fails)
+
+                where = f"source {source_age}s old, export {'fails' if fails else 'works'}"
+                # Word found this render's copy next to everything that should still be there.
+                self.assertEqual(1, len(seen_by_word), where)
+                own = seen_by_word[0] - expected
+                self.assertEqual(1, len(own), where)
+                self.assertTrue(next(iter(own)).startswith(prefix), where)
+                self.assertTrue(expected <= seen_by_word[0], where)
+                # Afterwards exactly the files that were neither stale job files nor its own remain.
+                self.assertEqual(expected, {path.name for path in work_dir.iterdir()}, where)
+
+
 class LibreOfficeFallbackTests(unittest.TestCase):
     """The Claude Code copy renders with a local LibreOffice when Word cannot."""
 
