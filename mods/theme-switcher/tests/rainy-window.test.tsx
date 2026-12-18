@@ -30,17 +30,26 @@ function styleOf(source: string): string {
   return [...source.matchAll(/<style>([^]*?)<\/style>/g)].map(m => m[1]).join('\n')
 }
 
-test('桌面和手機都畫得出雨窗，而且是同一張', async $ => {
-  const desktop = await drawOn($, 'desktop')
+test('手機畫得出雨窗', async $ => {
+  expect(partsOf((await drawOn($, 'mobile'))!).length).toBeGreaterThan(100)
+})
 
-  expect(desktop).toBeDefined()
-  expect(await drawOn($, 'mobile')).toBe(desktop)
+// 桌面上 shader 準備好之前會先看到這一張：放完整的雨窗，切進對話時就會看到兩張畫面交接。
+test('桌面墊在 shader 底下的只有一片深色：沒有燈、沒有水珠、不會動', async $ => {
+  const source = (await drawOn($, 'desktop'))!
+  const shapes = [...source.matchAll(/<(?!\/|svg\b)([\w-]+)([^>]*)>/g)].map(m => ({ tag: m[1], attributes: m[2]! }))
+
+  expect(shapes.map(({ tag }) => tag)).toEqual(['rect'])
+  expect(shapes[0]!.attributes).toContain('width="100%" height="100%"')
+  // 跟玻璃中間一樣暗，shader 接手時不會閃一下亮的。
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(shapes[0]!.attributes.match(/fill="(#[0-9a-f]{6})"/)![1]!.slice(i, i + 2), 16))
+  expect(Math.max(r!, g!, b!)).toBeLessThan(64)
 })
 
 test('不管什麼時候畫、session 開始了沒，都是同一張場景', async ($, on) => {
   const { clock } = engineOn(on, new Date(2026, 0, 1, 3))
 
-  const first = await drawOn($, 'desktop')
+  const first = await drawOn($, 'mobile')
   expect(first).toBeDefined()
 
   // 凌晨、正午、傍晚，不同季節、不同年。
@@ -48,12 +57,12 @@ test('不管什麼時候畫、session 開始了沒，都是同一張場景', asy
     await clock.set(when.getTime())
     await start($)
 
-    expect(await drawOn($, 'desktop'), when.toISOString()).toBe(first)
+    expect(await drawOn($, 'mobile'), when.toISOString()).toBe(first)
   }
 })
 
 test('場景有動畫：有元件會一直往下滑', async $ => {
-  const source = (await drawOn($, 'desktop'))!
+  const source = (await drawOn($, 'mobile'))!
   const css = styleOf(source)
   const sliding = movingParts(source).filter(({ animation }) => {
     const frames = css.match(new RegExp(`@keyframes ${animation}\\s*\\{((?:[^{}]*\\{[^}]*\\})*)`))?.[1] ?? ''
@@ -72,7 +81,7 @@ test('場景有動畫：有元件會一直往下滑', async $ => {
 })
 
 // 水珠的折射和擦痕是 shader 畫的；app 不播 shader 時顯示它包著的那張 Svg。
-test('桌面和手機拿到的都是一層 shader，包著靜止的雨窗', async $ => {
+test('桌面和手機拿到的都是一層 shader，包著各自的底圖', async $ => {
   for (const surface of ['desktop', 'mobile'] as const) {
     const ui = await mountBackdrop($, SCENE, surface)
     const shader = await ui.find({ type: 'Shader' })
@@ -95,14 +104,9 @@ test('黑板沒有 shader，只有一張 Svg', async $ => {
   expect(shader).toBeUndefined()
 })
 
-// 沒有這個標示，desktop 會把場景當成一張圖，裡面的 CSS 動畫不保證會播。
-test('桌面把場景放進能播動畫的框', async $ => {
-  expect((await backdropOf($, SCENE, 'desktop'))?.isInteractive).toBe(true)
-})
-
-// 開啟「減少動態」時，desktop 拿掉動畫、照標記直接畫，所以標記本身要是完整的靜止畫面。
+// 手機開啟「減少動態」時拿掉動畫、照標記直接畫，所以標記本身要是完整的靜止畫面。
 test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而且看得見', async $ => {
-  const source = (await drawOn($, 'desktop'))!
+  const source = (await drawOn($, 'mobile'))!
   const moving = movingParts(source)
   expect(moving.length).toBeGreaterThan(0)
 
@@ -141,7 +145,7 @@ test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而�
 // 水珠的位置跟著視窗縮放、大小不變，所以窄窗最擠；中間和更寬的大小也各看幾個。
 // 細霧和斷在擦痕裡的小水珠是裝飾，不算。
 test('靜止時大顆的水珠和擦痕互不重疊', async $ => {
-  const source = (await drawOn($, 'desktop'))!
+  const source = (await drawOn($, 'mobile'))!
   const sizes: Size[] = [
     PHONE,
     DESKTOP,
