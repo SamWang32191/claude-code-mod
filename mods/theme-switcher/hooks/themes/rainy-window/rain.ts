@@ -135,7 +135,7 @@ const restingAt = (i: number): vec4 => {
   const at = vec2(((i % COLS) + 0.2 + 0.6 * hash(i + 0.3)) / COLS, (floor(i / COLS) + 0.2 + 0.6 * hash(i * 1.7)) / ROWS)
   const e = edge(at)
   const h = hash(i * 2.9)
-  return vec4(at, mix(1.6, 2 + 8 * h * h * h * h, e), step(hash(i * 6.1), 0.07 + 0.93 * e))
+  return vec4(at, mix(1.3, 1.6 + 5 * h * h * h * h, e), step(hash(i * 6.1), 0.07 + 0.93 * e))
 }
 
 /** 它還有多少水沒被吃（半徑）：腳下的霧被擦掉就是 0，回霧時慢慢長回來。 */
@@ -193,15 +193,15 @@ const slidersNow: Buffer = buffer({ size: [9, 3], float: 32, filter: 'nearest' }
     // 0–5 在右側，6、7 在下緣，8 在左緣
     x = i < 5.5 ? 0.76 + (0.23 * (i + 0.15 + 0.7 * h)) / 6 : i < 7.5 ? 0.14 + 0.28 * (i - 6) + 0.24 * h : 0.015 + 0.04 * h
     y = i < 5.5 ? 0.5 + 0.47 * hash(h * 91 + i) : i < 7.5 ? 0.16 + 0.1 * h : 0.35 + 0.4 * h
-    r = 2 + 4.5 * hash(i + n * 7.7) * (n < 1.5 ? 1.4 : 1)
+    r = 1.5 + 3 * hash(i + n * 7.7) * (n < 1.5 ? 1.4 : 1)
     v = 0
     wait = 2 * h
     goal = 0
-    ripe = 8 + 3 * hash(h * 37)
+    ripe = 5.5 + 2 * hash(h * 37)
     owed = 0
   } else if (r < ripe && goal < 0.5) {
     // 慢慢長大，重到撐不住才開始滑
-    r = r + t * 0.3 * (0.6 + 0.8 * hash(i * 5.1 + n))
+    r = r + t * 0.2 * (0.6 + 0.8 * hash(i * 5.1 + n))
   } else {
     wait = wait - t
     if (wait < 0) {
@@ -211,10 +211,10 @@ const slidersNow: Buffer = buffer({ size: [9, 3], float: 32, filter: 'nearest' }
       goal = quick > 0.5 ? 240 : h < 0.35 ? 2 : 14 + 46 * h
       wait = 0.7 + 2.6 * hash(h * 53)
     }
-    v = v + (goal * (r / 10) - v) * (1 - exp(-t * 2.2))
+    v = v + (goal * (r / 7) - v) * (1 - exp(-t * 2.2))
     const ahead = film.sample(vec2(x, y - (r * 1.5) / size.y), 0)
     // 還沒被擦過的地方有小水珠可以吃；一路也會留下一些水
-    r = min(16, r + v * t * (0.014 * (1 - smoothstep(0, 0.6, ahead.x)) - 0.009))
+    r = min(11, r + v * t * (0.014 * (1 - smoothstep(0, 0.6, ahead.x)) - 0.009))
     const turn = wander((y * size.y) / 34, i * 31.7 + n)
     x = x + ((turn * turn * turn * 0.75 + 0.05 * wander(y * size.y / 9, i * 7.1)) * v * t) / size.x
     y = y - (v * t) / size.y
@@ -224,7 +224,7 @@ const slidersNow: Buffer = buffer({ size: [9, 3], float: 32, filter: 'nearest' }
   const bite = r
   owed = owed + meal(vec2(x, y), bite, v * t)
   const gain = owed * (1 - exp(-t * 9))
-  r = min(16, sqrt(r * r + gain))
+  r = min(11, sqrt(r * r + gain))
   owed = owed - gain
   return p.cell.y < 0.5 ? vec4(x, y, r, v) : p.cell.y < 1.5 ? vec4(wait, n, goal, ripe) : vec4(owed, bite, 0, 1)
 })
@@ -325,7 +325,7 @@ const glass = picture(p => {
   const n = id.x * 3.1 + id.y * 41.7
   const at = vec2((id.x + 0.5 + 0.3 * (hash(n) - 0.5)) * 9, (id.y + 0.3 + 0.4 * hash(n + 2)) * 13)
   const left = film.sample(vec2(at / size), 0).y
-  const r = 3.2 * smoothstep(0.1, 0.7, left) * (0.45 + 0.55 * hash(n + 5)) * step(0.45, hash(n + 9))
+  const r = 2.3 * smoothstep(0.1, 0.7, left) * (0.45 + 0.55 * hash(n + 5)) * step(0.45, hash(n + 9))
   if (r > 0.4) {
     const bead = lens(vec2((p.point - at) / r), vec2(at / size), r)
     c = vec3(c * (1 - bead.a) + bead.rgb)
