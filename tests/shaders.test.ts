@@ -40,7 +40,7 @@ describe('shader', () => {
     const source = await Bun.file(join(ROOT, 'mods/theme-switcher/hooks/themes/rainy-window/rain.ts')).text()
     const table = source.match(/const LAMPS = table\(\[([^]*?)\]\)/)?.[1] ?? ''
     // shader 的一列是 x, y, 半徑, 顏色編號 + 亮度；顏色編號照 HUES 的順序。
-    const hues = ['amber', 'warm', 'red', 'teal', 'blue', 'violet']
+    const hues = ['amber', 'warm', 'white', 'green', 'teal', 'magenta']
     const inShader = [...table.matchAll(/\[([\d.]+), ([\d.]+), ([\d.]+), ([\d.]+)\]/g)].map(([, x, y, r, packed]) => {
       const hue = Math.floor(Number(packed))
       return [hues[hue], Number(x), Number(y), Number(r), Number((Number(packed) - hue).toFixed(2))]
