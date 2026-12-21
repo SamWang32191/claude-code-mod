@@ -3,11 +3,11 @@
 // 這個檔不是一般的 TypeScript：引擎只讀不跑，把它編成 GPU 程式，所以只能 import 'claude-code/shader'。
 // app 不播它的時候顯示 scene.gen.ts 那張 SVG（從 scenes/rainy-window.ts 組的）；兩邊的城市燈光（LAMPS）要一樣，repo 的 tests/shaders.test.ts 會比。
 //
-// 由遠到近：窗外的城市（city）→ 霧被擦掉多少（film）→ 玻璃（glass）→ 停著的水珠 → 滑落的水珠。
+// 由遠到近：窗外的城市（skyline 是不動的那張，city 再加上雨絲和會動的燈）→ 霧被擦掉多少（film）→ 玻璃（glass）→ 停著的水珠 → 滑落的水珠。
 // 滑落的水珠碰到停著的會把它吃掉：停著的那顆朝它伸過去、一下子被吸乾，水加到滑落的那顆身上。
 import {
-  type Buffer, abs, buffer, clamp, dot, dt, exp, first, floor, fract, length, max, min, mix, mod, picture, range, shader, shapes,
-  sin, size, smoothstep, sqrt, step, table, time, vec2, vec3, vec4,
+  type Buffer, abs, atan, buffer, clamp, dot, dt, exp, first, floor, fract, length, max, min, mix, mod, picture, pow, range, shader,
+  shapes, sin, size, smoothstep, sqrt, step, table, time, vec2, vec3, vec4,
 } from 'claude-code/shader'
 
 const hash = (n: number): number => fract(sin(n * 12.9898 + 4.1414) * 43758.5453)
@@ -29,6 +29,12 @@ const wander = (x: number, seed: number): number => {
 const corner = (v: number): vec2 => vec2((v % 2) * 2 - 1, v < 2 ? -1 : 1)
 
 // ── 窗外的城市 ─────────────────────────────
+// 隔著窗看出去的暮色城市，跟 scenes/rainy-window.ts 是同一個構圖：粉紫到深藍的天、幾抹薄雲、
+// 三層樓群和一根特別高的尖塔、樓群腳下一條橘色的公路、左下一片綠光。
+// 中間留給文字，看得到的是右邊一長條和下緣一橫條，所以市中心和尖塔靠右，樓群、公路和綠光壓在下緣。
+//
+// 不會動的部分（skyline）只在開始和視窗改大小時算一次，所以畫得細也不佔每一格的時間；
+// 每一格只把它搬進 city、加上雨絲，再疊上會動的燈。
 
 const streak = (point: vec2, wide: number, tall: number, speed: number, seed: number): number => {
   const x = point.x + point.y * 0.07
@@ -40,36 +46,179 @@ const streak = (point: vec2, wide: number, tall: number, speed: number, seed: nu
   return smoothstep(1.8, 0.2, off) * smoothstep(0, 0.05, along) * smoothstep(0.4, 0.05, along) * step(0.5, id)
 }
 
-const city: Buffer = buffer({ scale: 0.5, filter: 'mipmap' }, p => {
-  const uv = p.uv
-  let c = vec3(mix(vec3(0.125, 0.175, 0.235), vec3(0.075, 0.118, 0.175), smoothstep(0, 0.45, uv.y)))
-  c = vec3(mix(c, vec3(0.05, 0.08, 0.125), smoothstep(0.45, 1, uv.y)))
-  // 樓群的剪影，越靠右越高
-  const col = floor(uv.x * 15 + 0.3)
-  const top = 0.1 + 0.1 * hash(col + 2) + 0.5 * smoothstep(0.7, 1, (col + 0.5) / 15)
-  c = vec3(c * (1 - 0.3 * smoothstep(top + 0.02, top - 0.02, uv.y)))
-  // 街燈照亮的霧氣
-  const right = smoothstep(1, 0, length(vec2((uv - vec2(0.95, 0.12)) / vec2(0.42, 0.55))))
-  const low = smoothstep(1, 0, length(vec2((uv - vec2(0.6, -0.04)) / vec2(0.8, 0.26))))
-  const haze = right * 0.2 + low * 0.15
-  c = vec3(c + vec3(0.9, 0.5, 0.27) * haze)
-  const rain = streak(p.point, 26, 300, 1.9, 3) + 0.6 * streak(p.point, 15, 210, 1.5, 17)
-  c = vec3(c + vec3(0.6, 0.72, 0.85) * rain * (0.05 + 0.7 * haze))
-  return vec4(c + (hash(p.point.x * 0.71 + p.point.y * 1.37) - 0.5) / 128, 1)
+/** 這一點在 1600x1000 畫布（y 往下）上的座標；onCanvas 反過來。 */
+const canvasOf = (point: vec2): vec2 => {
+  const s = max(size.x / 1600, size.y / 1000)
+  return vec2(1600 - (size.x - point.x) / s, 1000 - point.y / s)
+}
+/** 樓群站的地面（畫布的 y）。 */
+const GROUND = 850
+/** 公路在 x 這裡的高度。 */
+const road = (x: number): number => 893 + 7 * sin(x / 250)
+/** 一團光暈：中心是 1，到橢圓的邊是 0。 */
+const oval = (at: vec2, center: vec2, radius: vec2): number => smoothstep(1, 0, length(vec2((at - center) / radius)))
+/** 鐘形：正中是 1，離開 wide 那麼遠剩三成多。 */
+const bell = (off: number, wide: number): number => exp(-(off / wide) * (off / wide))
+/** 樓有多高：尖塔附近的市中心是 1，往兩邊掉；左邊和中間各有一小群比較高的。 */
+const downtown = (x: number): number => bell(x - 1430, 250) + 0.28 * bell(x - 520, 170) + 0.16 * bell(x - 960, 120)
+/** 一排燈：這一點到最近一顆的距離。 */
+const dots = (x: number, off: number, every: number, shift: number): number => length(vec2((fract(x / every + shift) - 0.5) * every, off))
+
+const corner2 = (cell: vec2): number => hash(cell.x * 1.31 + cell.y * 17.7)
+/** 平滑的雜訊，0..1。 */
+const noise = (at: vec2): number => {
+  const cell = vec2(floor(at))
+  const f = vec2(smoothstep(0, 1, fract(at)))
+  return mix(
+    mix(corner2(cell), corner2(vec2(cell + vec2(1, 0))), f.x),
+    mix(corner2(vec2(cell + vec2(0, 1))), corner2(vec2(cell + vec2(1, 1))), f.x),
+    f.y,
+  )
+}
+
+/** 天：上面深藍，往地平線轉粉紫，餘暉往兩側淡掉，幾抹被照亮的薄雲。 */
+const sky = (at: vec2): vec3 => {
+  let c = vec3(mix(vec3(0.055, 0.075, 0.19), vec3(0.13, 0.13, 0.33), smoothstep(0, 420, at.y)))
+  c = vec3(mix(c, vec3(0.3, 0.19, 0.4), smoothstep(380, 700, at.y)))
+  c = vec3(mix(c, vec3(0.5, 0.26, 0.38), smoothstep(640, 800, at.y)))
+  c = vec3(mix(c, vec3(0.64, 0.38, 0.35), smoothstep(770, 840, at.y)))
+  c = vec3(mix(c, vec3(0.1, 0.12, 0.3), 0.4 * smoothstep(300, 1100, abs(at.x - 1100)) * smoothstep(300, 800, at.y)))
+  const puff = 0.6 * noise(vec2(at.x / 300 + 3, at.y / 34)) + 0.4 * noise(vec2(at.x / 120, at.y / 15 + 9))
+  const cloud = smoothstep(0.5, 0.85, puff) * smoothstep(430, 640, at.y) * smoothstep(835, 760, at.y)
+  return vec3(c + vec3(0.75, 0.4, 0.45) * 0.16 * cloud)
+}
+
+// 三層樓，由遠到近：一棟佔多寬, 最矮多高, 市中心再加多高, 窗有多亮
+const BLOCKS = table([[24, 40, 120, 0.22], [37, 52, 240, 0.5], [55, 44, 340, 0.75]])
+// 牆的顏色 r, g, b, 腳下被霧氣染掉多少：越遠越淡
+const WALLS = table([[0.2, 0.16, 0.3, 0.75], [0.085, 0.09, 0.2, 0.55], [0.04, 0.052, 0.12, 0.4]])
+// 窗的色調：暖白、冷白、青、粉
+const PANES = table([[1, 0.78, 0.5], [0.72, 0.84, 1], [0.4, 0.9, 0.85], [1, 0.55, 0.8]])
+
+/** 第 n 層樓在這一點：rgb 是顏色，a 是蓋住多少。 */
+const layer = (at: vec2, n: number): vec4 => {
+  const block = BLOCKS.at(n)
+  const wall = WALLS.at(n)
+  const shift = (n + 1) * 77.7
+  const u = (at.x + shift) / block.x
+  const col = floor(u)
+  const f = u - col
+  const k = col * 1.7 + (n + 1) * 13.1
+  const h = hash(k)
+  const crown = hash(k + 11.9)
+  const tall = block.y * (0.35 + 0.65 * h) + block.z * downtown((col + 0.5) * block.x - shift) * h * h
+  const half = 0.25 + 0.21 * hash(k + 5.3)
+  const fx = abs(f - 0.5) / half
+  // 樓頂：有的退縮一階，有的斜，有的加天線
+  const top = GROUND - tall + (crown > 0.5 && fx > 0.55 ? tall * 0.14 : 0) + (crown < 0.2 ? fx * tall * 0.1 : 0)
+  const stands = smoothstep(GROUND + 10, GROUND - 2, at.y)
+  const body = smoothstep(1, 1 - 3 / (half * block.x), fx) * smoothstep(top - 1.5, top + 1.5, at.y) * stands
+  const tip = top - tall * 0.2
+  const mast = crown > 0.72 ? smoothstep(0.09, 0.03, fx) * smoothstep(tip - 2, tip + 2, at.y) * stands : 0
+  let c = vec3(mix(wall.rgb, vec3(0.5, 0.33, 0.45), wall.a * smoothstep(GROUND - 110, GROUND + 10, at.y)))
+  // 窗：一棟一種色調、一種亮燈的比例；少數幾棟整層整層亮
+  const lx = (f - 0.5 + half) * block.x
+  const cell = vec2(floor(lx / 8), floor(at.y / 11))
+  const within = vec2(fract(lx / 8), fract(at.y / 11))
+  const id = k * 3.1 + cell.x * 7.3 + cell.y * 1.9
+  const share = hash(k + 2.2)
+  const band = hash(k + 7.7) > 0.84 && hash(cell.y * 3.3 + k) < 0.55 ? 1 : 0
+  const on = max(hash(id) < 0.1 + 0.62 * share * sqrt(share) ? 0.3 + 0.7 * hash(id + 3) : 0, band * 0.8)
+  const pane = smoothstep(0.12, 0.3, within.x) * smoothstep(0.88, 0.7, within.x) * smoothstep(0.15, 0.3, within.y) * smoothstep(0.8, 0.62, within.y)
+  const pick = hash(k + 9.1)
+  const tone = PANES.at(band > 0.5 ? 1 : pick < 0.45 ? 0 : pick < 0.8 ? 1 : pick < 0.92 ? 2 : 3)
+  c = vec3(c + tone * block.w * on * pane * body)
+  // 少數幾棟的邊有一條燈帶
+  const strip = hash(k + 4.4) > 0.88 ? 0.5 * smoothstep(0.8, 0.9, fx) * body : 0
+  c = vec3(c + (hash(k + 4.9) < 0.5 ? vec3(0.3, 0.5, 1) : vec3(1, 0.4, 0.8)) * strip)
+  return vec4(c, max(body, mast))
+}
+
+/** 尖塔：一階一階往上收，左右錯開；中線一道光、每一階的平台一圈燈、稀疏的窗。 */
+const spire = (at: vec2): vec4 => {
+  const t = (at.y - 150) / (GROUND - 150)
+  const off = at.x - 1455
+  const tier = off < 0 ? floor(t * 9) / 9 : floor(t * 9 + 0.5) / 9 - 0.03
+  const wide = 1.3 + 30 * pow(max(tier, 0), 1.45)
+  const cover = smoothstep(1.2, -1.2, abs(off) - wide) * smoothstep(148, 152, at.y) * smoothstep(GROUND + 10, GROUND - 2, at.y)
+  let c = vec3(mix(vec3(0.05, 0.062, 0.14), vec3(0.5, 0.33, 0.45), 0.4 * smoothstep(GROUND - 110, GROUND + 10, at.y)))
+  const deck = smoothstep(0.1, 0.02, fract(t * 9)) * smoothstep(0.25, 0.4, t)
+  c = vec3(c + vec3(0.6, 0.72, 1) * (0.2 * smoothstep(3.5, 0, abs(off)) + 0.4 * deck))
+  const cell = vec2(floor(off / 6), floor(at.y / 9))
+  const within = vec2(fract(off / 6), fract(at.y / 9))
+  const id = cell.x * 7.3 + cell.y * 1.9
+  const pane = smoothstep(0.2, 0.35, within.x) * smoothstep(0.8, 0.65, within.x) * smoothstep(0.2, 0.35, within.y) * smoothstep(0.8, 0.65, within.y)
+  c = vec3(c + vec3(0.8, 0.88, 1) * (hash(id) < 0.3 ? 0.5 * hash(id + 3) : 0) * pane)
+  return vec4(c, cover)
+}
+
+// 不會動的城市。a 是這一點的霧氣被燈照得多亮，雨絲靠它才看得到。
+const skyline: Buffer = buffer({ scale: 0.5, once: true }, p => {
+  const at = canvasOf(p.point)
+  const earth = vec3(mix(vec3(0.075, 0.085, 0.2), vec3(0.028, 0.045, 0.11), smoothstep(GROUND, 1000, at.y)))
+  let c = vec3(mix(sky(at), earth, smoothstep(GROUND - 3, GROUND + 3, at.y)))
+  for (let n = 0; n < 3; n += 1) {
+    const l = layer(at, n)
+    c = vec3(mix(c, l.rgb, l.a))
+  }
+  const tower = spire(at)
+  c = vec3(mix(c, tower.rgb, tower.a))
+  // 樓群腳下的光暈
+  const dome = oval(at, vec2(1430, GROUND), vec2(560, 300))
+  const base = bell(at.y - GROUND, 70) * (0.5 + 0.5 * downtown(at.x))
+  c = vec3(c + vec3(0.62, 0.42, 0.6) * (0.2 * dome + 0.16 * base))
+  // 公路：兩排路燈，遠處再一條，右邊一個匝道的圈
+  const off = at.y - road(at.x)
+  const lane = smoothstep(3.4, 1.2, dots(at.x, off + 5, 13, 0)) + smoothstep(3.4, 1.2, dots(at.x, off - 5, 13, 0.5))
+  const off2 = at.y - (866 + 4 * sin(at.x / 310 + 1))
+  const lane2 = 0.5 * smoothstep(2.3, 0.8, dots(at.x, off2, 9, 0))
+  const ring = length(vec2((at - vec2(1215, 896)) / vec2(125, 24)))
+  const beads = 0.55 + 0.45 * smoothstep(0.3, 0.5, fract(atan(at.y - 896, (at.x - 1215) / 5.2) * 4.5))
+  const loop = 0.5 * smoothstep(3.5, 1, abs(ring - 1) * 24) * beads
+  const glow = 0.24 * bell(off, 11) + 0.1 * bell(off, 42) + 0.08 * bell(off2, 8)
+  // 路面是濕的：路燈往下拖出一條條倒影
+  const wet = 0.22 * exp(-max(off, 0) / 36) * (0.25 + 0.75 * noise(vec2(at.x / 7, 2))) * smoothstep(0, 8, off)
+  c = vec3(c + vec3(1, 0.62, 0.24) * (glow + wet) + vec3(1, 0.74, 0.38) * (0.72 * lane + lane2 + loop))
+  // 左下：一片綠白的燈
+  const patch = oval(at, vec2(250, 985), vec2(560, 130))
+  const g = vec2(floor(at.x / 40), floor((at.y - 905) / 26))
+  const gid = g.x * 5.7 + g.y * 23.3
+  const gd = length(vec2(at.x - (g.x + 0.3 + 0.4 * hash(gid + 1)) * 40, at.y - 905 - (g.y + 0.35 + 0.3 * hash(gid + 2)) * 26))
+  const gr = 1.4 + 2.4 * hash(gid + 3) * hash(gid + 3)
+  const lit = at.y > 905 && hash(gid) < 0.8 * smoothstep(780, 300, at.x) ? smoothstep(gr, gr * 0.4, gd) + 0.22 * smoothstep(gr * 2.4, 0, gd) : 0
+  c = vec3(c + vec3(0.25, 0.8, 0.52) * 0.2 * patch + (hash(gid + 4) < 0.6 ? vec3(0.28, 0.95, 0.55) : vec3(0.8, 1, 0.9)) * lit)
+  // 右下：零星幾盞
+  const s = vec2(floor(at.x / 90), floor((at.y - 915) / 34))
+  const sid = s.x * 3.9 + s.y * 17.1 + 50
+  const sd = length(vec2(at.x - (s.x + 0.3 + 0.4 * hash(sid + 1)) * 90, at.y - 915 - (s.y + 0.35 + 0.3 * hash(sid + 2)) * 34))
+  const few = at.x > 760 && at.y > 915 && hash(sid) < 0.3 ? 0.6 * smoothstep(2.4, 0.8, sd) + 0.12 * smoothstep(8, 0, sd) : 0
+  c = vec3(c + (hash(sid + 4) < 0.5 ? vec3(1, 0.62, 0.24) : vec3(0.8, 0.88, 1)) * few)
+  // 綠光外緣一條冷白的路
+  const rim = dots(at.x, at.y - (905 + 95 * (at.x / 760) * (at.x / 760)), 24, 0)
+  c = vec3(c + vec3(0.85, 0.95, 1) * (at.x < 760 ? 0.8 * smoothstep(3.4, 1.2, rim) + 0.2 * smoothstep(11, 0, rim) : 0))
+  const grain = (hash(p.point.x * 0.71 + p.point.y * 1.37) - 0.5) / 128
+  return vec4(c + grain, 0.2 * dome + 0.16 * base + glow + 0.2 * patch)
 })
 
+const city: Buffer = buffer({ scale: 0.5, filter: 'mipmap' }, p => {
+  const far = skyline.sample(p.uv, 0)
+  const rain = streak(p.point, 26, 300, 1.9, 3) + 0.6 * streak(p.point, 15, 210, 1.5, 17)
+  return vec4(far.rgb + vec3(0.6, 0.72, 0.85) * rain * (0.05 + 0.7 * far.a), 1)
+})
+
+// 琥珀、暖白、冷白、綠、青、洋紅
 const HUES = table([
-  [0.95, 0.6, 0.26], [1, 0.82, 0.58], [0.92, 0.28, 0.24], [0.3, 0.7, 0.68], [0.45, 0.62, 0.88], [0.62, 0.46, 0.85],
+  [0.95, 0.6, 0.26], [1, 0.82, 0.58], [0.86, 0.89, 1], [0.32, 0.83, 0.55], [0.3, 0.7, 0.68], [0.79, 0.48, 0.85],
 ])
 
-// x, y, 半徑, 顏色編號 + 亮度
+// 失焦的大光斑：x, y, 半徑, 顏色編號 + 亮度。市中心、樓群、公路、左下的綠光各幾顆
 const LAMPS = table([
-  [1508, 742, 40, 0.75], [1418, 806, 30, 1.6], [1562, 596, 34, 0.6], [1452, 664, 24, 2.6], [1576, 846, 32, 3.5],
-  [1366, 716, 20, 5.5], [1530, 468, 24, 1.45], [1466, 540, 18, 4.45], [1588, 352, 26, 0.4], [1500, 380, 14, 3.35],
-  [1556, 250, 13, 2.3], [1588, 148, 16, 1.2], [1330, 862, 32, 0.65], [1462, 910, 36, 1.55], [1230, 872, 20, 5.35],
-  [1120, 884, 22, 1.5], [1052, 930, 28, 0.5], [1004, 870, 15, 4.4], [936, 906, 19, 3.4], [868, 936, 22, 1.4],
-  [800, 894, 17, 0.4], [596, 938, 20, 0.36], [528, 904, 13, 5.3], [450, 942, 16, 1.3], [372, 920, 13, 4.25],
-  [290, 954, 17, 0.28], [196, 934, 12, 1.2], [96, 956, 14, 0.22],
+  [1500, 800, 24, 1.55], [1560, 740, 18, 2.5], [1380, 810, 20, 4.45], [1300, 790, 15, 2.45], [1430, 835, 17, 5.5],
+  [1590, 830, 22, 1.5], [1455, 690, 11, 2.4], [1570, 650, 13, 0.35], [1455, 420, 7, 2.4], [1455, 270, 6, 2.35],
+  [1160, 822, 14, 4.35], [1040, 815, 13, 1.35], [900, 826, 11, 2.3], [740, 830, 10, 1.3], [560, 834, 9, 2.25],
+  [1585, 888, 24, 0.7], [1460, 890, 22, 0.65], [1330, 888, 20, 0.6], [1190, 886, 19, 0.6], [1040, 887, 17, 0.5],
+  [880, 890, 16, 0.45], [700, 895, 15, 0.4], [520, 899, 14, 0.35], [170, 945, 24, 3.55], [330, 975, 20, 3.5],
+  [450, 935, 15, 2.45], [70, 985, 18, 3.45], [250, 925, 13, 4.35],
 ])
 
 const lamps = shapes({ count: 4, instances: 28, cover: 0.2, draw: 'strip', into: city, blend: 'add' }, (v, i) => {
@@ -87,30 +236,33 @@ const lamps = shapes({ count: 4, instances: 28, cover: 0.2, draw: 'strip', into:
   return vec4(s.b.rgb * m * s.b.a, 0)
 })
 
-// 更遠的小光點：沿著樓群散開，少數會慢慢暗掉再亮起
+// 小光點：樓群裡的、公路上的、左下的綠光、右下零星幾顆；少數會慢慢暗掉再亮起
 const sparks = shapes({ count: 4, instances: 120, cover: 0.1, draw: 'strip', into: city, blend: 'add' }, (v, i) => {
   const c = corner(v)
-  const x = 1600 * sqrt(hash(i + 0.5))
-  const u = x / 1600
-  const reach = 70 + 520 * u * u * u * u * u
+  const zone = hash(i * 5.3)
+  const u = hash(i + 0.5)
+  const w = hash(i * 1.9)
+  const pick = hash(i * 8.3)
+  const x = zone < 0.5 ? 1600 * sqrt(u) : zone < 0.75 ? 1600 * u : zone < 0.9 ? 700 * u * sqrt(u) : 700 + 900 * u
+  const y = zone < 0.5 ? GROUND - 8 - w * w * (34 + 190 * downtown(x)) : zone < 0.75 ? road(x) + 20 * (w - 0.5) : zone < 0.9 ? 1000 - 85 * w : 915 + 85 * w
+  const inTown = pick < 0.45 ? 2 : pick < 0.8 ? 1 : pick < 0.92 ? 4 : 5
+  const hue = HUES.at(zone < 0.5 ? inTown : zone < 0.75 ? 0 : zone < 0.9 ? (pick < 0.7 ? 3 : 2) : pick < 0.5 ? 0 : 2)
   const s = max(size.x / 1600, size.y / 1000)
   const r = 3 + 4 * hash(i * 3.1)
-  const pick = hash(i * 5.3)
-  const hue = HUES.at(pick < 0.42 ? 0 : pick < 0.78 ? 1 : pick < 0.9 ? 2 : 4)
   const slow = 0.5 + 0.5 * sin(time * (0.1 + 0.3 * hash(i * 9.1)) + i)
   const lit = mix(1, smoothstep(0.1, 0.5, slow), step(0.6, hash(i * 7.7)))
-  return { at: vec2(onCanvas(x, 985 - hash(i * 1.9) * reach) + (c * r * s * 2) / size), a: vec4(c, 0, 0), b: vec4(hue, 0.6 * lit) }
+  return { at: vec2(onCanvas(x, y) + (c * r * s * 2) / size), a: vec4(c, 0, 0), b: vec4(hue, 0.6 * lit) }
 }, s => vec4(s.b.rgb * smoothstep(1, 0.4, length(s.a.xy)) * s.b.a, 0))
 
-// 車燈：白的往左、紅的往右，兩盞一組
+// 公路上的車燈：白的往左、紅的往右，兩盞一組；白的在路的近側，紅的在遠側
 const cars = shapes({ count: 4, instances: 28, cover: 0.1, draw: 'strip', into: city, blend: 'add' }, (v, i) => {
   const c = corner(v)
   const car = floor(i / 2)
   const red = car % 2
-  const r = mix(13, 11, red) + 5 * hash(car + 40)
+  const r = 5.5 - red + 1.5 * hash(car + 40)
   const speed = (12 + 12 * hash(car + 11)) * (red > 0.5 ? 1 : -1)
   const x = mod(hash(car * 2.7) * 1900 + time * speed, 1900) - 150 + (i % 2) * r * 1.7
-  const y = mix(948, 918, red) + 10 * hash(car + 70)
+  const y = road(x) + mix(5, -5, red)
   const s = max(size.x / 1600, size.y / 1000)
   const hue = red > 0.5 ? vec3(0.95, 0.2, 0.16) : vec3(1, 0.88, 0.7)
   return {
@@ -381,4 +533,4 @@ const sliding = shapes({ count: 4, instances: 9, cover: 0.08, draw: 'strip' }, (
   return lens(q, s.a.zw, s.b.x)
 })
 
-export default shader({ fps: 30, passes: [city, lamps, sparks, cars, slidersNow, film, wipe, swallow, glass, resting, sliding] })
+export default shader({ fps: 30, passes: [skyline, city, lamps, sparks, cars, slidersNow, film, wipe, swallow, glass, resting, sliding] })
