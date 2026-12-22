@@ -3,10 +3,10 @@
 // 這個檔不是一般的 TypeScript：引擎只讀不跑，把它編成 GPU 程式，所以只能 import 'claude-code/shader'。
 // app 不播它的時候顯示 scene.gen.ts 那張 SVG（從 scenes/rainy-window.ts 組的）；兩邊的城市燈光（LAMPS）要一樣，repo 的 tests/shaders.test.ts 會比。
 //
-// 由遠到近：窗外的城市（skyline 是不動的那張，city 再加上雨絲和會動的燈）→ 霧被擦掉多少（film）→ 玻璃（glass）→ 停著的水珠 → 滑落的水珠。
+// 由遠到近：窗外的城市（skyline 是不動的那張，city 再加上雨絲和會動的燈）→ 霧被擦掉多少（film）→ 玻璃（glass）→ 擦痕裡留下的水珠（beads）→ 停著的水珠 → 滑落的水珠。
 // 滑落的水珠碰到停著的會把它吃掉：停著的那顆朝它伸過去、一下子被吸乾，水加到滑落的那顆身上。
 import {
-  type Buffer, abs, atan, buffer, clamp, dot, dt, exp, first, floor, fract, length, max, min, mix, mod, picture, pow, range, shader,
+  type Buffer, abs, atan, buffer, clamp, dot, dt, exp, first, floor, fract, length, max, min, mix, mod, picture, pow, px, range, shader,
   shapes, sin, size, smoothstep, sqrt, step, table, time, vec2, vec3, vec4,
 } from 'claude-code/shader'
 
@@ -459,6 +459,17 @@ const mist = (real: vec2, point: vec2, cell: number, seed: number): number => {
   return smoothstep(1, 0.5, length(q)) * (1 - gone) * hash(n + 8.1) * hash(n + 8.1) * (0.55 - 0.45 * q.y)
 }
 
+/**
+ * 中間壓暗，留給文字；加一點雜訊，暗部才看不出色階。c 是預乘的顏色，e 是 edge。
+ *
+ * glass 和疊在它上面的 beads 都經過這裡：各自壓暗再疊，跟疊好再一起壓暗的結果一樣。
+ */
+const dimmed = (c: vec4, e: number, point: vec2): vec4 => {
+  const keep = 0.12 + 0.88 * e
+  const grain = (hash(point.x * 0.37 + point.y * 1.91) - 0.5) / 160
+  return vec4(c.rgb * keep + (vec3(0.071, 0.102, 0.149) * (1 - keep) + grain) * c.a, c.a)
+}
+
 const glass = picture(p => {
   const uv = p.uv
   const e = edge(uv)
@@ -472,19 +483,30 @@ const glass = picture(p => {
   const tilt = vec2(p.point.x * 0.8 + p.point.y * 0.6, p.point.y * 0.8 - p.point.x * 0.6)
   const fine = mist(p.point, tilt, 5.5, 1) + mist(p.point, p.point, 9.5, 5)
   c = vec3(c + (soft * 0.9 + vec3(0.05, 0.06, 0.075)) * fine * e * 0.6)
-  // 擦痕裡留下的水珠
-  const id = vec2(floor(p.point.x / 9), floor(p.point.y / 13))
-  const n = id.x * 3.1 + id.y * 41.7
-  const at = vec2((id.x + 0.5 + 0.3 * (hash(n) - 0.5)) * 9, (id.y + 0.3 + 0.4 * hash(n + 2)) * 13)
+  return dimmed(vec4(c, 1), e, p.point)
+})
+
+/** beads 最多幾顆：約 2560x1440 點的視窗鋪得滿。不多放，用不到的點 GPU 也會每一格算一遍。 */
+const BEADS = 32000
+
+// 擦痕裡留下的水珠：玻璃切成 9x13 點一格，一格最多一顆，還留著水的地方才有。
+// 不畫在 glass 裡：引擎照最壞情況算成本，會當成每個像素都要折射一次，整個畫面的解析度就被壓低。
+const beads = shapes({ count: 1, instances: BEADS, cover: 0.05, draw: 'points' }, (_, i) => {
+  // 視窗再大，格子就跟著放大：水珠疏一點，但不會缺一塊
+  const cell = vec2(vec2(9, 13) * max(1, sqrt(((size.x / 9 + 2) * (size.y / 13 + 2)) / BEADS)))
+  const cols = floor(size.x / cell.x) + 1
+  // 加 0.5：GPU 的除法差一點點時，每排的第一顆才不會算到上一排去
+  const row = floor((i + 0.5) / cols)
+  const col = i - row * cols
+  const n = col * 3.1 + row * 41.7
+  const at = vec2((col + 0.5 + 0.3 * (hash(n) - 0.5)) * cell.x, (row + 0.3 + 0.4 * hash(n + 2)) * cell.y)
   const left = film.sample(vec2(at / size), 0).y
   const r = 2.3 * smoothstep(0.1, 0.7, left) * (0.45 + 0.55 * hash(n + 5)) * step(0.45, hash(n + 9))
-  if (r > 0.4) {
-    const bead = lens(vec2((p.point - at) / r), vec2(at / size), r)
-    c = vec3(c * (1 - bead.a) + bead.rgb)
-  }
-  // 中間壓暗，留給文字
-  const grain = (hash(p.point.x * 0.37 + p.point.y * 1.91) - 0.5) / 160
-  return vec4(mix(vec3(0.071, 0.102, 0.149), c, 0.12 + 0.88 * e) + grain, 1)
+  return { at: vec2((at / size) * 2 - 1), size: max(1, (2 * r) / px), a: vec4(at, r, 0), hide: r < 0.4 }
+}, s => {
+  const at = s.a.xy
+  const r = s.a.z
+  return dimmed(lens(vec2((s.point - at) / r), vec2(at / size), r), edge(s.uv), s.point)
 })
 
 // 停著的水珠：被滑落的吃掉，回霧時慢慢長回來
@@ -533,4 +555,4 @@ const sliding = shapes({ count: 4, instances: 9, cover: 0.08, draw: 'strip' }, (
   return lens(q, s.a.zw, s.b.x)
 })
 
-export default shader({ fps: 30, passes: [skyline, city, lamps, sparks, cars, slidersNow, film, wipe, swallow, glass, resting, sliding] })
+export default shader({ fps: 30, passes: [skyline, city, lamps, sparks, cars, slidersNow, film, wipe, swallow, glass, beads, resting, sliding] })
