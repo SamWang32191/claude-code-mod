@@ -677,7 +677,8 @@ def render(
                 evidence["Backend"] = WINDOWS_BACKEND
                 evidence["Platform"] = platform_name
                 evidence["WordAttemptError"] = None
-                # The adapter counts every page-*.png, so page-cover.png would be a page.
+                # The adapter counts every page-*.png, page-cover.png included, and has to stay
+                # identical to the original, so the pages are counted again here.
                 pages = require_pages(output_dir)
                 evidence["PageCount"] = len(pages)
                 evidence["Pages"] = [str(page) for page in pages]
@@ -686,8 +687,13 @@ def render(
             return run_macos_word(capability, source_path, output_dir, dpi, emit_pdf, work_dir)
         except RenderError as error:
             word_attempt_error = str(error)
-            # Word can write pages, and on Windows evidence, before it fails.
-            remove_earlier_output(output_dir)
+            try:
+                # Word can write pages, and on Windows evidence, before it fails.
+                remove_earlier_output(output_dir)
+            except RenderError as cleanup_error:
+                word_attempt_error += f" {cleanup_error}"
+                if fallback_policy != "deny":
+                    raise RenderError(word_attempt_error) from cleanup_error
             if fallback_policy == "deny":
                 raise policy_error(
                     "WORD_RENDER_BLOCKED",

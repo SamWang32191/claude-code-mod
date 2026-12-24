@@ -70,7 +70,7 @@ class OutputFolderTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 1, "", "Word broke off")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    def render(self, backend, pages, output, soffice_path="soffice", fallback_policy="auto"):
+    def render(self, backend, pages, output, soffice_path="soffice", fallback_policy="auto", run=None):
         """Render a DOCX of that many pages, or one that is not there when ``pages`` is None."""
 
         source = self.root / "source.docx"
@@ -86,7 +86,7 @@ class OutputFolderTests(unittest.TestCase):
         plan = self.renderer.choose_renderer(PLATFORMS[backend], capability, soffice_path)
         with (
             patch.object(self.renderer, "find_executable", side_effect=lambda name, *_: name),
-            patch.object(self.renderer, "run_command", side_effect=self.run_program),
+            patch.object(self.renderer, "run_command", side_effect=run or self.run_program),
         ):
             return self.renderer.render(
                 source,
@@ -208,6 +208,26 @@ class OutputFolderTests(unittest.TestCase):
             self.render(LIBREOFFICE, 1, output)
 
         self.assertFalse((output / "render-evidence.json").exists())
+
+    def test_word_leftovers_that_cannot_be_removed_do_not_hide_why_word_failed(self):
+        """Callers tell a Word failure from other failures by its message, and strict ones by its code."""
+
+        def word_leaves_a_page_nothing_can_remove(command, timeout=None):
+            result = self.run_program(command, timeout)
+            if result.returncode != 0:
+                (output / "page-4.png").mkdir()
+            return result
+
+        self.word_fails_after_pages = 3
+        for policy, code in (("deny", r"\[WORD_RENDER_BLOCKED\].*"), ("allow", "")):
+            with self.subTest(policy=policy):
+                output = self.root / policy
+                with self.assertRaisesRegex(self.renderer.RenderError, f"{code}Word broke off.*page-4.png"):
+                    self.render(
+                        MACOS_WORD, 1, output, fallback_policy=policy, run=word_leaves_a_page_nothing_can_remove
+                    )
+
+                self.assertFalse((output / "render-evidence.json").exists())
 
 
 if __name__ == "__main__":
