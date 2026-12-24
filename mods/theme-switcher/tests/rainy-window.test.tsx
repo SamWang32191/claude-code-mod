@@ -1,7 +1,8 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
 import { backdropOf, engineOn, mountBackdrop, start } from './engine.js'
-import { outlinesOf, overlaps, type Part, partsOf, type Size } from './geometry.js'
+import { outlinesOf, overlaps, partsOf, type Size } from './geometry.js'
+import { movingParts, styleOf } from './motion.js'
 
 const SCENE = 'rainy-window-night'
 
@@ -12,23 +13,6 @@ const label = ({ width, height }: Size) => `${width}x${height}`
 
 /** 場景的原始碼；不合規定的話 mount 會拒絕或找不到 Svg。 */
 const drawOn = async ($: Engine, surface: 'desktop' | 'mobile') => (await backdropOf($, SCENE, surface))?.source as string | undefined
-
-/** 場景裡每個套了 CSS 動畫的元件，連同它的動畫名稱。 */
-function movingParts(source: string): (Part & { animation: string })[] {
-  const css = styleOf(source)
-  const animations = new Map([...css.matchAll(/\.([\w-]+)\s*\{[^}]*animation:\s*([\w-]+)/g)].map(m => [m[1]!, m[2]!]))
-
-  return partsOf(source).flatMap(part =>
-    (part.attributes.class ?? '').split(' ').flatMap(name => {
-      const animation = animations.get(name)
-      return animation === undefined ? [] : [{ ...part, animation }]
-    }),
-  )
-}
-
-function styleOf(source: string): string {
-  return [...source.matchAll(/<style>([^]*?)<\/style>/g)].map(m => m[1]).join('\n')
-}
 
 test('手機畫得出雨窗', async $ => {
   expect(partsOf((await drawOn($, 'mobile'))!).length).toBeGreaterThan(100)
