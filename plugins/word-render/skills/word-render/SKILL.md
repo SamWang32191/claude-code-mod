@@ -26,7 +26,7 @@ The entry point is `${CLAUDE_SKILL_DIR}/scripts/render_docx.py`. It needs only t
      --output-dir "/path/rendered" --emit-pdf
    ```
 
-   The output directory receives `page-<N>.png`, the optional PDF, and `render-evidence.json`.
+   The output directory receives `page-<N>.png`, the optional PDF, and `render-evidence.json`. Each render first removes the `page-<N>.png` files and `render-evidence.json` already there and leaves every other file alone, so use a separate directory for each document whose pages you still need. A failed render leaves no `render-evidence.json`.
 
 3. **Read `render-evidence.json`.** `Renderer: "word"` is the only proof of a Word render. `Renderer: "libreoffice"` is a successful fallback: `FallbackReason` says why Word was not used and `WordAttemptError` holds the failure when Word was tried first.
 

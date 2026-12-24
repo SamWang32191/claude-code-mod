@@ -359,13 +359,14 @@ def libreoffice_version(soffice_path: str) -> str | None:
 
 
 def page_images(output_dir: Path) -> list[Path]:
-    def page_number(path: Path) -> tuple[int, str]:
-        try:
-            return int(path.stem.removeprefix("page-") or "0"), path.name
-        except ValueError:
-            return 0, path.name
+    """The page-<N>.png files in page order; a file such as page-cover.png is not one."""
 
-    return sorted(output_dir.glob("page-*.png"), key=page_number)
+    numbered = []
+    for path in output_dir.glob("page-*.png"):
+        number = path.stem[len("page-") :]
+        if number.isascii() and number.isdigit():
+            numbered.append((int(number), path.name, path))
+    return [path for _, _, path in sorted(numbered)]
 
 
 def require_pages(output_dir: Path) -> list[Path]:
@@ -373,6 +374,17 @@ def require_pages(output_dir: Path) -> list[Path]:
     if not pages:
         raise RenderError("The renderer completed without producing page-<N>.png files.")
     return pages
+
+
+def remove_earlier_output(output_dir: Path) -> None:
+    """Remove the evidence and pages an earlier render attempt left, and no other file."""
+
+    try:
+        # Evidence first: without it, a removal that stops halfway cannot pass for a render.
+        for path in (output_dir / "render-evidence.json", *page_images(output_dir)):
+            path.unlink(missing_ok=True)
+    except OSError as error:
+        raise RenderError(f"Could not remove earlier output from {output_dir}: {error}") from error
 
 
 def sha256(path: Path) -> str:
@@ -637,6 +649,7 @@ def render(
     work_dir: Path | None = None,
     fallback_policy: str = "auto",
 ) -> dict:
+    remove_earlier_output(output_dir)
     if not source_path.is_file():
         raise RenderError(f"Input DOCX does not exist: {source_path}")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -664,11 +677,17 @@ def render(
                 evidence["Backend"] = WINDOWS_BACKEND
                 evidence["Platform"] = platform_name
                 evidence["WordAttemptError"] = None
+                # The adapter counts every page-*.png, so page-cover.png would be a page.
+                pages = require_pages(output_dir)
+                evidence["PageCount"] = len(pages)
+                evidence["Pages"] = [str(page) for page in pages]
                 write_evidence(output_dir, evidence)
                 return evidence
             return run_macos_word(capability, source_path, output_dir, dpi, emit_pdf, work_dir)
         except RenderError as error:
             word_attempt_error = str(error)
+            # Word can write pages, and on Windows evidence, before it fails.
+            remove_earlier_output(output_dir)
             if fallback_policy == "deny":
                 raise policy_error(
                     "WORD_RENDER_BLOCKED",
