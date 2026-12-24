@@ -1,8 +1,8 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { backdropOf, engineOn, look, mountBackdrop } from './engine.js'
+import { backdropOf, engineOn, look } from './engine.js'
 import type { Size } from './geometry.js'
-import { movingParts, styleOf } from './motion.js'
+import { expectOnlyAnimations, movingParts, styleOf } from './motion.js'
 
 const SCENE = 'tree-shadow-wall'
 
@@ -15,12 +15,6 @@ const SCREENS: Size[] = [
 
 /** 場景的原始碼；不合規定的話 mount 會拒絕或找不到 Svg。 */
 const drawOn = async ($: Engine, surface: 'desktop' | 'mobile') => (await backdropOf($, SCENE, surface))?.source as string | undefined
-
-/** `#rrggbb` 的相對亮度（WCAG 2）。 */
-const luminance = (hex: string) => {
-  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
-  return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-}
 
 test('手機畫得出葉影：好幾根大枝，每一根都有葉子', async $ => {
   const source = (await drawOn($, 'mobile'))!
@@ -38,19 +32,8 @@ test('桌面墊在 shader 底下的是一面跟配色同色的素牆', async ($,
 
   const fill = (await drawOn($, 'desktop'))!.match(/fill="(#[0-9a-f]{6})"/)![1]!
   expect(JSON.stringify(colors)).toContain(fill)
-  expect(luminance(fill)).toBeGreaterThan(0.8)
-})
-
-test('桌面和手機拿到的都是一層 shader，包著各自的底圖', async $ => {
-  for (const surface of ['desktop', 'mobile'] as const) {
-    const ui = await mountBackdrop($, SCENE, surface)
-    const shader = await ui.find({ type: 'Shader' })
-    const still = await ui.find({ type: 'Svg' })
-    await ui.unmount()
-
-    expect(shader, surface).toBeDefined()
-    expect(still?.props.source, surface).toBe(await drawOn($, surface))
-  }
+  // 跟曬到太陽的牆一樣亮，shader 接手時不會閃一下暗的。
+  expect(Math.min(...[1, 3, 5].map(i => parseInt(fill.slice(i, i + 2), 16)))).toBeGreaterThan(210)
 })
 
 test('場景有動畫：每根大枝都一直在晃，方向有來有回', async $ => {
@@ -88,12 +71,7 @@ test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而�
     }
   }
 
-  // <style> 裡除了動畫什麼都不設，所以拿掉動畫後只剩標記說了算。
-  const rules = styleOf(source).replace(/@keyframes [\w-]+\s*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '')
-  expect(rules).toContain('animation')
-  for (const [, declarations] of rules.matchAll(/\{([^}]*)\}/g)) {
-    expect(declarations).toMatch(/^\s*animation:[^;]*;?\s*$/)
-  }
+  expectOnlyAnimations(source)
 })
 
 /** 每根大枝的每片葉子靜止時在畫布的哪裡（葉柄和葉尖的中間）；畫布是 1600x1000。 */

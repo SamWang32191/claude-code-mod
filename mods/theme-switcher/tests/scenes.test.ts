@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { THEMES } from '../hooks/themes/index.js'
-import { backdropOf, engineOn, look } from './engine.js'
+import { backdropOf, engineOn, look, mountBackdrop } from './engine.js'
 
 /** mod 送出的主題用了哪個場景。 */
 const sceneOf = (set: { backdrop?: object } | undefined) =>
@@ -60,6 +60,25 @@ test('每個播 shader 的主題，桌面墊在底下的只有鋪滿的單色、
     const still = (await backdropOf($, scene!.name, 'mobile'))!.source as string
     expect(shapesOf(still).length, name).toBeGreaterThan(shapes.length)
   }
+})
+
+// app 不播 shader 時，顯示它包著的那張 Svg。
+test('雨窗和樹影在桌面和手機都是一層 shader 包著各自的底圖；其他場景只有一張 Svg', async $ => {
+  const wrapped: string[] = []
+
+  for (const { name, scene } of THEMES) {
+    if (scene === undefined) continue
+    for (const surface of ['desktop', 'mobile'] as const) {
+      const ui = await mountBackdrop($, scene.name, surface)
+      if ((await ui.find({ type: 'Shader' })) !== undefined) wrapped.push(`${name} ${surface}`)
+      const still = await ui.find({ type: 'Svg' })
+      await ui.unmount()
+
+      expect(still?.props.source, `${name} 在 ${surface}`).toBe(scene.draw({ surface, appliedAt: undefined }).source)
+    }
+  }
+
+  expect(wrapped).toEqual(['rainy-window desktop', 'rainy-window mobile', 'tree-shadow desktop', 'tree-shadow mobile'])
 })
 
 test('別的場景，和別的 mod 的同名場景，都交給底下的人畫', async $ => {
