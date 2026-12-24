@@ -299,9 +299,10 @@ const waterLeft = (drop: vec4): number => drop.z * drop.w * (1 - smoothstep(0.03
 // ── 滑落的水珠 ─────────────────────────────
 // 它們的資料、顆數、大小、速度、朝向，和吃掉停著的水珠的規則，都在這一節。
 //
-// 別的 pass 不直接讀 slidersNow，只問四件事：
+// 別的 pass 不直接讀 slidersNow，只問五件事：
 // - slidingAt：第幾顆現在的樣子
 // - tailOf：第幾顆的尾端朝哪個方向
+// - cameFrom：第幾顆上一幀在哪
 // - eaten：這顆停著的水珠被吃了沒
 // - nearestSliding：離這裡最近的是哪一顆
 // 別的 pass 要用這裡的數字時照名字拿，不另外抄一份。
@@ -370,32 +371,35 @@ const EDIBLE = 0.5
 /** 吃到的水多快長上去（每秒）：越大越快。 */
 const SOAK = 9
 
+/** 從現在的中心滑到這裡的那一段（中心到 back）上，離 off 最近的一點。 */
+const nearestOn = (back: vec2, off: vec2): vec2 => vec2(back * clamp(dot(off, back) / max(dot(back, back), 0.000001), 0, 1))
+
 /**
- * 半徑 r 的滑落的水珠碰到 drop 了沒（0 或 1）。off 是從它到 drop 的點數，went 是它這一幀滑過的點數：
- * 滑過的那一段都算，滑得快也不會跳過去。
+ * 半徑 r 的滑落的水珠碰到 drop 了沒（0 或 1）。off 是從它到 drop 的點數，back 是從它到上一幀中心的點數：
+ * 滑過的那一段都算，滑得快也不會跳過去。wipe 擦的也是這一段：這裡少算的話，會有水珠被擦掉卻沒算吃到。
  *
  * meal（加水）和 eaten（swallow 靠它決定要不要讓 drop 消失）都問這一個、給一樣的數字：兩邊答案只要不同，就會有水珠消失了卻沒加到水，或是加了兩次。
  */
-const touches = (off: vec2, went: number, r: number, drop: vec4): number =>
-  step(length(vec2(off.x, off.y - clamp(off.y, 0, went))), r + drop.z * (1 - BITE))
+const touches = (off: vec2, back: vec2, r: number, drop: vec4): number =>
+  step(length(vec2(off - nearestOn(back, off))), r + drop.z * (1 - BITE))
 
 /** 在 at、半徑 r 的滑落的水珠這一幀吃到多少：碰到的每一顆停著的水珠的面積（半徑平方）加起來。 */
-const meal = (at: vec2, r: number, went: number): number => {
+const meal = (at: vec2, r: number, back: vec2): number => {
   let got = 0
-  // 只看自己腳下和往外兩圈的網格位置：視窗寬 260 點以上，更遠的就碰不到
+  // 只看自己腳下和往外兩圈的網格位置：視窗寬 510 點、高 350 點以上，掉到 10 fps 時更遠的也碰不到
   for (const k of range(25)) {
     const gx = floor(at.x * COLS) + (k % 5) - 2
     const gy = floor(at.y * ROWS) + floor(k / 5) - 2
     const drop = restingAt(gx + gy * COLS)
     const l = waterLeft(drop)
     const onGrid = step(0, gx) * step(gx, COLS - 1) * step(0, gy) * step(gy, ROWS - 1)
-    got = got + l * l * onGrid * step(EDIBLE, l) * touches(vec2((drop.xy - at) * size), went, r, drop)
+    got = got + l * l * onGrid * step(EDIBLE, l) * touches(vec2((drop.xy - at) * size), back, r, drop)
   }
   return got
 }
 
 // 一顆三個 texel：第 0 列是 x, y（0..1）, 半徑, 速度（點／秒）；第 1 列是 倒數, 第幾次, 目標速度, 開始滑的半徑；
-// 第 2 列是 吃到了但還沒長上去的面積, 這一幀拿去問 touches 的半徑, 身體往哪邊斜（每往下 1 點往右幾點）
+// 第 2 列是 吃到了但還沒長上去的面積, 這一幀拿去問 touches 的半徑, 身體往哪邊斜, 這一幀往哪邊偏（後兩個都是每往下 1 點往右幾點）
 const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'nearest' }, p => {
   const i = p.cell.x
   const a = slidersNow.at(vec2(i, 0))
@@ -403,6 +407,7 @@ const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'near
   const c = slidersNow.at(vec2(i, 2))
   let owed = c.x
   let lean = c.z
+  let drift = 0
   const t = frameTime()
   let x = a.x
   let y = a.y
@@ -442,8 +447,7 @@ const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'near
     // 還沒被擦過的地方有小水珠可以吃；一路也會留下一些水
     r = min(MAX_R, r + v * t * (GAIN_PER_POINT * (1 - smoothstep(0, 0.6, ahead.x)) - LOSS_PER_POINT))
     const turn = wander((y * size.y) / 34, i * 31.7 + n)
-    // 每往下 1 點往右幾點
-    const drift = turn * turn * turn * 0.75 + 0.05 * wander(y * size.y / 9, i * 7.1)
+    drift = turn * turn * turn * 0.75 + 0.05 * wander(y * size.y / 9, i * 7.1)
     x = x + (drift * v * t) / size.x
     y = y - (v * t) / size.y
     lean = mix(drift, lean, exp(-(v * t) / (r * TURN_LAG)))
@@ -451,17 +455,17 @@ const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'near
   // 吃掉碰到的停著的水珠：面積相加，分幾幀長上去才不會跳一下。
   // 同一幀稍後 swallow 問 eaten，用的是同樣的位置和 bite，把它們腳下的霧擦掉，下一幀就不會再算一次
   const bite = r
-  owed = owed + meal(vec2(x, y), bite, v * t)
+  owed = owed + meal(vec2(x, y), bite, vec2(vec2(-drift, 1) * (v * t)))
   const gain = owed * (1 - exp(-t * SOAK))
   r = min(MAX_R, sqrt(r * r + gain))
   owed = owed - gain
-  return p.cell.y < 0.5 ? vec4(x, y, r, v) : p.cell.y < 1.5 ? vec4(wait, n, goal, ripe) : vec4(owed, bite, lean, 1)
+  return p.cell.y < 0.5 ? vec4(x, y, r, v) : p.cell.y < 1.5 ? vec4(wait, n, goal, ripe) : vec4(owed, bite, lean, drift)
 })
 
-/** 第 k 顆現在的樣子：中心 at（0..1）、半徑 r、速度 speed（點／秒）、這一幀滑過的點數 went。 */
-const slidingAt = (k: number): { at: vec2; r: number; speed: number; went: number } => {
+/** 第 k 顆現在的樣子：中心 at（0..1）、半徑 r、速度 speed（點／秒）。 */
+const slidingAt = (k: number): { at: vec2; r: number; speed: number } => {
   const a = slidersNow.at(vec2(k, 0))
-  return { at: a.xy, r: a.z, speed: a.w, went: a.w * frameTime() }
+  return { at: a.xy, r: a.z, speed: a.w }
 }
 
 /** 第 k 顆的身體朝哪裡：從圓的那一頭指向尾端，長度 1。直直往下滑時是正上方。 */
@@ -470,12 +474,15 @@ const tailOf = (k: number): vec2 => {
   return vec2(vec2(-lean, 1) / length(vec2(lean, 1)))
 }
 
+/** 第 k 顆上一幀在哪：從現在的中心到那裡的點數。 */
+const cameFrom = (k: number): vec2 => vec2(vec2(-slidersNow.at(vec2(k, 2)).w, 1) * (slidingAt(k).speed * frameTime()))
+
 /** 停著的水珠 drop 這一幀被吃了沒。left 是它還剩多少水（waterLeft）：已經沒水的不算。 */
 const eaten = (drop: vec4, left: number): boolean => {
   let hit = 0
   for (const k of range(SLIDERS)) {
-    const { at, went } = slidingAt(k)
-    hit = max(hit, touches(vec2((drop.xy - at) * size), went, slidersNow.at(vec2(k, 2)).y, drop))
+    const { at } = slidingAt(k)
+    hit = max(hit, touches(vec2((drop.xy - at) * size), cameFrom(k), slidersNow.at(vec2(k, 2)).y, drop))
   }
   return !(hit < 0.5 || left < EDIBLE)
 }
@@ -507,13 +514,15 @@ const wipe = shapes({ count: 4, instances: SLIDERS, cover: 0.1, draw: 'strip', i
   const drop = slidingAt(i)
   const c = corner(v)
   const r = drop.r * (0.7 + 0.18 * wander((drop.at.y * size.y) / 13, i * 3.3))
-  const at = vec2(drop.at.x * size.x + c.x * r, drop.at.y * size.y + (c.y > 0 ? r + drop.went : -r * 0.6))
-  return { at: vec2((at / size) * 2 - 1), a: vec4(c.x, (at.y - drop.at.y * size.y) / r, drop.went / r, 0), hide: drop.speed < MOVING }
+  const back = cameFrom(i)
+  // 框住這一幀滑過的整段：左右各多 r，往上到上一幀的位置再多 r
+  const off = vec2(c.x > 0 ? r + max(0, back.x) : min(0, back.x) - r, c.y > 0 ? r + back.y : -r * 0.6)
+  return { at: vec2((drop.at + off / size) * 2 - 1), a: vec4(off / r, back / r), hide: drop.speed < MOVING }
 }, s => {
-  const y = s.a.y > 0 ? max(0, s.a.y - s.a.z) : s.a.y
-  const d = length(vec2(s.a.x, y))
-  const m = smoothstep(1, 0.55, d)
-  return vec4(m, m * smoothstep(0.5, 0.3, abs(s.a.x)), 0, m)
+  // 沿著這一幀滑過的斜線擦：只擦直的一段，滑得快又在轉彎時，擦痕的邊會一階一階的
+  const off = vec2(s.a.xy - nearestOn(s.a.zw, s.a.xy))
+  const m = smoothstep(1, 0.55, length(off))
+  return vec4(m, m * smoothstep(0.5, 0.3, abs(off.x)), 0, m)
 })
 
 // 被吃掉的那一幀，把停著的水珠腳下的霧擦掉：meal 下一幀就不會再算它，它也要等約 25 秒後回霧才長回來。
