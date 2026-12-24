@@ -8,6 +8,7 @@ const SPECIFIED = [
   ['rainy-window', '雨窗'],
   ['paper-notebook', '紙本筆記'],
   ['chalkboard', '黑板'],
+  ['tree-shadow', '樹影'],
 ] as const
 
 test('/look 立即執行，不用等 Claude 回覆完', async ($, on) => {
@@ -236,7 +237,7 @@ test('沒有 app 會畫主題時不算失敗，回覆說明主題只在 app 顯�
   expect(await look($, '紙本筆記')).not.toMatch(/只在.*app/)
 })
 
-test('每個主題只送一種模式的配色，app 不管亮暗都照它畫：紙本筆記是亮的，雨窗和黑板是暗的', async ($, on) => {
+test('每個主題只送一種模式的配色，app 不管亮暗都照它畫：紙本筆記和樹影是亮的，雨窗和黑板是暗的', async ($, on) => {
   const { sets } = engineOn(on)
   await start($)
 
@@ -247,5 +248,10 @@ test('每個主題只送一種模式的配色，app 不管亮暗都照它畫：�
     modes[name] = Object.keys(sent.colors.inputs)
   }
 
-  expect(modes).toEqual({ 'rainy-window': ['dark'], 'paper-notebook': ['light'], chalkboard: ['dark'] })
+  expect(modes).toEqual({
+    'rainy-window': ['dark'],
+    'paper-notebook': ['light'],
+    chalkboard: ['dark'],
+    'tree-shadow': ['light'],
+  })
 })

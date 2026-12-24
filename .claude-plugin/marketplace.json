@@ -8,7 +8,7 @@
     {
       "name": "theme-switcher",
       "source": "./mods/theme-switcher",
-      "description": "主題切換：雨窗、紙本筆記、黑板三個主題，在對話中用 /look 隨時換"
+      "description": "主題切換：雨窗、紙本筆記、黑板、樹影四個主題，在對話中用 /look 隨時換"
     },
     {
       "name": "ui-ops-manual",

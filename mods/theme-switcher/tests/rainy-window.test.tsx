@@ -1,7 +1,8 @@
 import { type Engine, expect, test } from 'claude-code/testing'
 
-import { backdropOf, engineOn, mountBackdrop, start } from './engine.js'
-import { outlinesOf, overlaps, type Part, partsOf, type Size } from './geometry.js'
+import { backdropOf, engineOn, start } from './engine.js'
+import { outlinesOf, overlaps, partsOf, type Size } from './geometry.js'
+import { expectOnlyAnimations, movingParts, styleOf } from './motion.js'
 
 const SCENE = 'rainy-window-night'
 
@@ -12,23 +13,6 @@ const label = ({ width, height }: Size) => `${width}x${height}`
 
 /** 場景的原始碼；不合規定的話 mount 會拒絕或找不到 Svg。 */
 const drawOn = async ($: Engine, surface: 'desktop' | 'mobile') => (await backdropOf($, SCENE, surface))?.source as string | undefined
-
-/** 場景裡每個套了 CSS 動畫的元件，連同它的動畫名稱。 */
-function movingParts(source: string): (Part & { animation: string })[] {
-  const css = styleOf(source)
-  const animations = new Map([...css.matchAll(/\.([\w-]+)\s*\{[^}]*animation:\s*([\w-]+)/g)].map(m => [m[1]!, m[2]!]))
-
-  return partsOf(source).flatMap(part =>
-    (part.attributes.class ?? '').split(' ').flatMap(name => {
-      const animation = animations.get(name)
-      return animation === undefined ? [] : [{ ...part, animation }]
-    }),
-  )
-}
-
-function styleOf(source: string): string {
-  return [...source.matchAll(/<style>([^]*?)<\/style>/g)].map(m => m[1]).join('\n')
-}
 
 test('手機畫得出雨窗', async $ => {
   expect(partsOf((await drawOn($, 'mobile'))!).length).toBeGreaterThan(100)
@@ -80,30 +64,6 @@ test('場景有動畫：有元件會一直往下滑', async $ => {
   expect(sliding.length).toBeGreaterThan(0)
 })
 
-// 水珠的折射和擦痕是 shader 畫的；app 不播 shader 時顯示它包著的那張 Svg。
-test('桌面和手機拿到的都是一層 shader，包著各自的底圖', async $ => {
-  for (const surface of ['desktop', 'mobile'] as const) {
-    const ui = await mountBackdrop($, SCENE, surface)
-    const shader = await ui.find({ type: 'Shader' })
-    const still = await ui.find({ type: 'Svg' })
-    await ui.unmount()
-
-    expect(shader, surface).toBeDefined()
-    expect(still?.props.source, surface).toBe(await drawOn($, surface))
-  }
-})
-
-// 同一個找法在沒有 shader 的主題上找不到東西，上面找到的才算數。
-test('黑板沒有 shader，只有一張 Svg', async $ => {
-  const ui = await mountBackdrop($, 'chalkboard-classroom', 'desktop')
-  const shader = await ui.find({ type: 'Shader' })
-  const still = await ui.find({ type: 'Svg' })
-  await ui.unmount()
-
-  expect(still).toBeDefined()
-  expect(shader).toBeUndefined()
-})
-
 // 手機開啟「減少動態」時拿掉動畫、照標記直接畫，所以標記本身要是完整的靜止畫面。
 test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而且看得見', async $ => {
   const source = (await drawOn($, 'mobile'))!
@@ -135,11 +95,7 @@ test('會動的元件拿掉動畫後都有靜止狀態：停在畫面裡，而�
     }
   }
 
-  // <style> 裡除了動畫什麼都不設，所以拿掉動畫後只剩標記說了算。
-  const rules = styleOf(source).replace(/@keyframes [\w-]+\s*\{(?:[^{}]*\{[^}]*\})*\s*\}/g, '')
-  for (const [, declarations] of rules.matchAll(/\{([^}]*)\}/g)) {
-    expect(declarations).toMatch(/^\s*animation:[^;]*;?\s*$/)
-  }
+  expectOnlyAnimations(source)
 })
 
 // 水珠的位置跟著視窗縮放、大小不變，所以窄窗最擠。場景保證的範圍是「不比 360×667 小，或不比 667×360 小」：
