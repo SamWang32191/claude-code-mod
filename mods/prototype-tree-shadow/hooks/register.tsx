@@ -107,9 +107,10 @@ export const register: Register = on => {
     if (e.props.scene === 'tree-2') return <Svg source={isMobile ? FRAMED_MOBILE : FRAMED} alt={alt} isInteractive />
     const plain = <Svg source={isMobile ? PURE_MOBILE : PURE} alt={alt} isInteractive />
     if (e.props.scene !== 'tree-3' || isMobile) return plain
+    // 底下那張寫著字：看到字就是 shader 沒播，看到空牆就是播了但葉影沒畫出來。
     return (
       <Shader module="./leaves.ts">
-        <Svg source={'<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" fill="#f3eee3"/></svg>'} alt={alt} />
+        <Svg source={'<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" fill="#f3eee3"/><text x="98%" y="120" text-anchor="end" font-size="15" fill="#a8620f">版本 3 的 shader 沒有在播</text></svg>'} alt={alt} />
       </Shader>
     )
   })

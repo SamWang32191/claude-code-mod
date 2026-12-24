@@ -25,8 +25,13 @@ const rad = (deg: number): number => deg * 0.0174533
 const turned = (v: vec2, a: number): vec2 => vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a))
 const corner = (v: number): vec2 => vec2((v % 2) * 2 - 1, v < 2 ? -1 : 1)
 
-/** 1600x1000 的畫布（y 往下）貼齊右上角、蓋滿視窗。 */
-const fit = (): number => max(size.x / 1600, size.y / 1000)
+/**
+ * 1600x1000 的畫布（y 往下）貼齊右上角、蓋滿視窗；最多放大 1.5 倍，更大的視窗左邊和下面就只有牆。
+ *
+ * 一定要有上限：shapes 的 cover 是絕對面積（幾個 1512x945），葉子跟著視窗放大，面積就會超過。
+ * 一超過，app 會整批形狀都不畫，也不報錯，只剩一面空牆。
+ */
+const fit = (): number => min(max(size.x / 1600, size.y / 1000), 1.5)
 const toClip = (at: vec2): vec2 => vec2((vec2(size.x - (1600 - at.x) * fit(), size.y - at.y * fit()) / size) * 2 - 1)
 const toCanvas = (point: vec2): vec2 => vec2(1600 - (size.x - point.x) / fit(), (size.y - point.y) / fit())
 
@@ -58,7 +63,7 @@ const withBough = (at: vec2, bough: number): vec2 => {
 const shade: Buffer = buffer({ scale: 0.5, float: 16 })
 const channel = (layer: number): vec3 => vec3(layer < 0.5 ? 1 : 0, abs(layer - 1) < 0.5 ? 1 : 0, layer > 1.5 ? 1 : 0)
 
-const stems = shapes({ count: 4, instances: STEM_COUNT, cover: 0.5, draw: 'strip', into: shade, blend: 'add', clear: true }, (v, i) => {
+const stems = shapes({ count: 4, instances: STEM_COUNT, cover: 2.4, draw: 'strip', into: shade, blend: 'add', clear: true }, (v, i) => {
   const isSpine = i < SPINE_COUNT
   const s = SPINES.at(i)
   const w = TWIGS.at(i - SPINE_COUNT)
@@ -76,7 +81,7 @@ const stems = shapes({ count: 4, instances: STEM_COUNT, cover: 0.5, draw: 'strip
   return { at: toClip(at), a: vec4(c.x * wide, half, soft(b.z), 0), b: vec4(channel(b.z), 0) }
 }, s => vec4(s.b.rgb * smoothstep(s.a.y + s.a.z, s.a.y - s.a.z, abs(s.a.x)) * min(1, (s.a.y * 2) / s.a.z), 0))
 
-const leaves = shapes({ count: 4, instances: LEAF_COUNT, cover: 2.6, draw: 'strip', into: shade, blend: 'add' }, (v, i) => {
+const leaves = shapes({ count: 4, instances: LEAF_COUNT, cover: 8, draw: 'strip', into: shade, blend: 'add' }, (v, i) => {
   const twig = floor(i / LEAVES)
   const k = i - twig * LEAVES
   const w = TWIGS.at(twig)
