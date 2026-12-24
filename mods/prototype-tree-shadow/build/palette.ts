@@ -7,7 +7,7 @@ export default {
     gray: {
       anchors: {
         'surface-0': '#f3eee3', 'surface-1': '#f8f4eb', 'surface-2': '#fcf9f2',
-        'text-primary': '#2b2a24', 'text-secondary': '#524f46', 'text-muted': '#676357',
+        'text-primary': '#2b2a24', 'text-secondary': '#47443b', 'text-muted': '#57534a',
       },
     },
   },

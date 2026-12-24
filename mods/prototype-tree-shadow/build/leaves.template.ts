@@ -1,11 +1,14 @@
 // 原型，用完就丟。版本 3：純葉影的 shader。引擎只讀不跑，所以只能 import 'claude-code/shader'。
 // 跟 SVG 版是同一組樹枝，差別：每片葉子自己會抖、陣風的時間和強度每次不同、離牆越遠的影子邊緣越軟。
 import {
-  type Buffer, abs, buffer, clamp, cos, exp, floor, fract, length, max, min, mix, mod, picture, pow, shader, shapes, sin, size, smoothstep,
-  step, table, time, vec2, vec3, vec4,
+  type Buffer, abs, buffer, clamp, composer, cos, exp, floor, fract, length, max, min, mix, mod, picture, pow, shader, shapes, sin, size, smoothstep,
+  step, table, time, values, vec2, vec3, vec4,
 } from 'claude-code/shader'
 
 //TABLES//
+/** 葉影多濃：0 是第一版的淡，1 最濃。 */
+const knobs = values({ depth: [0, 1] })
+
 const hash = (n: number): number => fract(sin(n * 12.9898 + 4.1414) * 43758.5453)
 const rad = (deg: number): number => deg * 0.0174533
 const turned = (v: vec2, a: number): vec2 => vec2(v.x * cos(a) - v.y * sin(a), v.x * sin(a) + v.y * cos(a))
@@ -31,7 +34,7 @@ const gust = (x: number): number => {
 }
 
 /** 影子離牆多遠，邊緣就有多軟（畫布的點）。 */
-const soft = (layer: number): number => (layer < 0.5 ? 24 : layer < 1.5 ? 10 : 3.6)
+const soft = (layer: number): number => (layer < 0.5 ? 17 : layer < 1.5 ? 6.5 : 2.6)
 
 /** 大枝現在轉了幾度。 */
 const swing = (bough: number): number => {
@@ -111,13 +114,19 @@ const wall = picture(p => {
   const down = clamp(((1600 - at.x) / 1600 + at.y / 1000) / 2, 0, 1)
   const base = vec3(mix(mix(vec3(0.984, 0.965, 0.918), vec3(0.953, 0.933, 0.89), smoothstep(0, 0.5, down)), vec3(0.93, 0.906, 0.855), smoothstep(0.5, 1, down)))
   const hit = shade.sample(p.uv)
-  const cover = vec3(1 - exp(-1.7 * hit.r), 1 - exp(-1.9 * hit.g), 1 - exp(-2.2 * hit.b))
-  const light = (1 - 0.24 * cover.r) * (1 - 0.27 * cover.g) * (1 - 0.29 * cover.b)
+  // 遠的那層壓低：它疊起來會變成一整片灰，葉子的形狀反而看不出來
+  const cover = vec3(1 - exp(-1.3 * hit.r), 1 - exp(-2 * hit.g), 1 - exp(-2.6 * hit.b))
+  const k = knobs.depth
+  const light = (1 - mix(0.2, 0.26, k) * cover.r) * (1 - mix(0.27, 0.46, k) * cover.g) * (1 - mix(0.3, 0.56, k) * cover.b)
   // 越靠近文字越淡：跟 SVG 版的 fade 同一個橢圓
   const away = length(vec2((at - vec2(1680, 120)) / vec2(620, 1000)))
-  const keep = 1 - 0.83 * smoothstep(0.2, 0.52, away) - 0.04 * smoothstep(0.6, 1, away)
+  const open = 1 - mix(0.83, 0.5, k) * smoothstep(mix(0.2, 0.34, k), mix(0.52, 0.72, k), away) - 0.1 * smoothstep(0.7, 1.2, away)
+  // 文字欄跟輸入框一樣寬：欄裡的葉影最多三成，淡色小字才維持 4.5:1；出了欄外 120 點就完全放開
+  const column = composer.z > composer.x + 0.05 ? vec2(composer.xz) : vec2(0.3, 0.85)
+  const inText = smoothstep(column.y * size.x + 120, column.y * size.x, p.point.x) * smoothstep(column.x * size.x - 120, column.x * size.x, p.point.x)
+  const keep = min(open, mix(1, 0.3, inText))
   const grain = (hash(p.pixel.x * 0.71 + p.pixel.y * 1.37) - 0.5) / 200
-  return vec4(mix(base, vec3(0.435, 0.4, 0.275), (1 - light) * keep) + grain, 1)
+  return vec4(mix(base, vec3(mix(vec3(0.435, 0.4, 0.275), vec3(0.37, 0.36, 0.25), k)), (1 - light) * keep) + grain, 1)
 })
 
 export default shader({ fps: 30, passes: [shade, stems, leaves, wall] })

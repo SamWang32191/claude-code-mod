@@ -48,8 +48,16 @@ const STYLE: ThemeSetArgs['style'] = {
   ToolUse: { fontFamily: ['mono'], color: 'text-secondary', backgroundColor: 'surface-1', borderColor: 'border', radius: 4, paddingX: 8 },
 }
 
-/** 現在是第幾個版本；undefined 是關掉。 */
-let current: number | undefined = 0
+/** 現在是第幾個版本；undefined 是關掉。使用者選了版本 3，所以從它開始。 */
+let current: number | undefined = 2
+
+/** 版本 3 的葉影多濃。 */
+const DEPTHS = [
+  { label: '淡', value: 0.35 },
+  { label: '中', value: 0.65 },
+  { label: '濃', value: 1 },
+] as const
+let depth: (typeof DEPTHS)[number] = DEPTHS[1]
 
 async function show($: EngineInterface, index: number | undefined): Promise<string> {
   current = index
@@ -72,7 +80,7 @@ const step = (by: number) => ((current ?? 0) + by + VARIANTS.length) % VARIANTS.
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'tree', description: '樹影原型：換下一個版本，或 1、2、3、off', argumentHint: '[1|2|3|off]', immediate: true })
+    await $.command.register({ name: 'tree', description: '樹影原型：換下一個版本，或 1、2、3、off', argumentHint: '[1|2|3|淡|中|濃|off]', immediate: true })
     const result = await next(e)
     // 等 theme-switcher 先套完自己的主題，再蓋過去。
     await show($, current)
@@ -81,6 +89,11 @@ export const register: Register = on => {
 
   on('command.run', { command: 'tree' }, async ($, e) => {
     const typed = e.args.trim()
+    const wanted = DEPTHS.find(({ label }) => label === typed)
+    if (wanted !== undefined) {
+      depth = wanted
+      return { text: `${await show($, 2)}，${depth.label}`, isTextDisplayOnly: true }
+    }
     const index = typed === 'off' ? undefined : /^[123]$/.test(typed) ? Number(typed) - 1 : current === undefined ? 0 : step(1)
     return { text: await show($, index), isTextDisplayOnly: true }
   })
@@ -93,6 +106,18 @@ export const register: Register = on => {
         <Button key="prev" label="←" onPress={async () => void (await show($, step(-1)))} />
         <Text>樹影原型　{VARIANTS[current]!.label}</Text>
         <Button key="next" label="→" onPress={async () => void (await show($, step(1)))} />
+        {current === 2 &&
+          DEPTHS.map(choice => (
+            <Button
+              key={choice.label}
+              label={choice.label}
+              variant={choice === depth ? 'primary' : 'secondary'}
+              onPress={() => {
+                depth = choice
+                $.ui.invalidate('ui.render')
+              }}
+            />
+          ))}
         <Button key="off" label="關掉" onPress={async () => void (await show($, undefined))} />
       </Box>
     )
@@ -107,10 +132,9 @@ export const register: Register = on => {
     if (e.props.scene === 'tree-2') return <Svg source={isMobile ? FRAMED_MOBILE : FRAMED} alt={alt} isInteractive />
     const plain = <Svg source={isMobile ? PURE_MOBILE : PURE} alt={alt} isInteractive />
     if (e.props.scene !== 'tree-3' || isMobile) return plain
-    // 底下那張寫著字：看到字就是 shader 沒播，看到空牆就是播了但葉影沒畫出來。
     return (
-      <Shader module="./leaves.ts">
-        <Svg source={'<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" fill="#f3eee3"/><text x="98%" y="120" text-anchor="end" font-size="15" fill="#a8620f">版本 3 的 shader 沒有在播</text></svg>'} alt={alt} />
+      <Shader module="./leaves.ts" values={{ depth: depth.value }}>
+        <Svg source={'<svg xmlns="http://www.w3.org/2000/svg" width="100%" height="100%"><rect width="100%" height="100%" fill="#f3eee3"/></svg>'} alt={alt} />
       </Shader>
     )
   })
