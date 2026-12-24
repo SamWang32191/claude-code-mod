@@ -89,7 +89,8 @@ bun run gen
 
 1. 配色寫在 `mods/theme-switcher/palettes/<主題>.ts`，執行 `bun run gen`。
 2. 名稱、背景、訊息樣式和場景寫在 `mods/theme-switcher/hooks/themes/<主題>/theme.ts`。
-   場景是一張 SVG；要在桌面 app 再播一層 GPU shader 的話，照雨窗的 `play.ts` 把它包起來，交給 `scene.play`。shader 不播的時候只顯示那張 SVG，所以 SVG 自己要是完整的畫面。
+   場景是一張 SVG；要在桌面 app 再播一層 GPU shader 的話，照雨窗的 `play.ts` 把它包起來，交給 `scene.play`。shader 不播的時候只看得到底下那張 SVG。
+   `scene.draw` 會收到 `surface`，手機和桌面可以給不同的 SVG：手機不播 shader，要給完整的畫面；桌面會先看到 SVG，等 shader 準備好才換上去，所以雨窗在桌面只墊一片深色，切進對話時才不會看到兩張畫面交接。代價是桌面開啟「減少動態」、或 shader 播不動時，就只有那片深色（見 [ADR 0001](docs/adr/0001-rainy-window-shader.md)）。
    組起來要花時間的 SVG（像雨窗）寫在 `mods/theme-switcher/scenes/<主題>.ts`，`bun run gen` 會先組成 `hooks/themes/<主題>/scene.gen.ts`，mod 載入時直接用。
 3. 在 `mods/theme-switcher/hooks/themes/index.ts` 登記。
 

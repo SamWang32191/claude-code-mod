@@ -1,7 +1,8 @@
 // 雨窗的場景：一張固定的 SVG。這個檔不會被 mod 載入：`bun run gen` 用它組出 hooks/themes/rainy-window/scene.gen.ts。
 // 排水珠要幾毫秒，所以先組好，mod 載入時只拿現成的字串。
 //
-// 桌面 app 會在它上面播 shader（hooks/themes/rainy-window/rain.ts）；手機、「減少動態」、shader 播不動的時候只看得到這一張，所以它自己要是完整的畫面。
+// 只有手機看得到這一張：手機不播 shader，所以它自己要是完整的畫面。
+// 桌面 app 的雨窗是 shader 畫的（hooks/themes/rainy-window/rain.ts）；「減少動態」、shader 播不動的時候，桌面只有 theme.ts 墊的一片深色。
 //
 // 由遠到近五層：暮色的天 → 失焦的城市燈光 → 把中間壓暗的一層 → 玻璃上的霧 → 水珠。
 //
@@ -58,7 +59,7 @@ const downtown = (x: number): number => bell(x - 1430, 250) + 0.28 * bell(x - 52
 /**
  * 失焦的大光斑：[顏色, x, y, 半徑, 亮度]，座標在 1600×1000 的畫布上。市中心、樓群、公路、左下的綠光各幾顆。
  *
- * hooks/themes/rainy-window/rain.ts 的 LAMPS 是同一份，改這裡也要改那裡：桌面播 shader 時看到的是那一份，其他時候是這一份。
+ * hooks/themes/rainy-window/rain.ts 的 LAMPS 是同一份，改這裡也要改那裡：桌面播 shader 時看到的是那一份，手機看到的是這一份。
  */
 export const LAMPS: readonly (readonly [Light, number, number, number, number])[] = [
   ['warm', 1500, 800, 24, 0.55],
@@ -373,7 +374,7 @@ type Shape = keyof typeof SHAPES
 /** 水珠映著的光：夜空的冷光，或街燈的暖光。 */
 type Tone = 'cool' | 'glow'
 
-/** 玻璃上一顆不動的水珠；x、y 是視窗的百分比，size 是外形放大幾倍。 */
+/** 一顆停著的水珠；x、y 是視窗的百分比，size 是外形放大幾倍。 */
 type Drop = { shape: Shape; tone: Tone; x: number; y: number; size: number }
 
 /** 畫一顆水珠：暗的上緣、映著燈光的下緣，再點一個高光。 */
@@ -399,7 +400,7 @@ const CALM_DROPS: readonly Drop[] = [
 ]
 
 /**
- * 一顆正往下滑的水珠和它身後的擦痕；原點在水珠中心，擦痕往上長 `trail` 點。
+ * 一顆滑落的水珠和它身後的擦痕；原點在水珠中心，擦痕往上長 `trail` 點。
  *
  * 動起來時，水珠從靜止位置上方 `rise` 點出發，經過靜止位置，再往下 `fall` 點淡掉，
  * 一趟 `seconds` 秒。`phase` 是一打開場景時已經走到一趟的哪裡（0 到 1）。
@@ -417,7 +418,7 @@ type Runner = {
 }
 
 /**
- * 滑過的水珠。靜止時就停在這裡：擦痕和水珠都完整，單看這一格也成立。
+ * 滑落的水珠。動畫拿掉時就停在這裡：擦痕和水珠都完整，單看這一格也成立。
  *
  * 最前面兩顆的水平位置最近，在手機上只差幾點，所以一趟的秒數相同、第二顆永遠領先，
  * 才不會並排滑下去；其他幾顆的秒數都不同，不會整片同進同出。
@@ -550,7 +551,7 @@ function motion({ trail, rise, fall, seconds, phase }: Runner, index: number): s
     .wake-${index}{animation:wake-${index} ${timing}}`
 }
 
-/** 畫一顆滑過的水珠：擦痕、斷在擦痕裡的小水珠、水珠本身，包在同一個群組裡一起滑。 */
+/** 畫一顆滑落的水珠：擦痕、斷在擦痕裡的小水珠、水珠本身，包在同一個群組裡一起滑。 */
 function runner({ x, y, size, trail, tone }: Runner, index: number): string {
   const random = seeded(61 + index * 17)
   const w = 3.6 * size
@@ -696,7 +697,7 @@ export default (): string => `<svg xmlns="http://www.w3.org/2000/svg" width="100
     ${edgeDrops().map(dropAt).join('\n    ')}
   </g>
 
-  <!-- 滑過的水珠和擦痕 -->
+  <!-- 滑落的水珠和擦痕 -->
   <g>
     ${RUNNERS.map(runner).join('\n    ')}
   </g>
