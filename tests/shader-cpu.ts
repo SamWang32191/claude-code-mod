@@ -7,6 +7,7 @@ import { mock } from 'bun:test'
 
 export type Point = readonly [x: number, y: number]
 export type Size = { width: number; height: number }
+export type Strip = { from: Point; to: Point; half: number; channel: number }
 
 /** 播放的當下：第幾秒、視窗多大（點）、輸入框的左右邊界（0 到 1；還沒量到時 app 給的是 0、0）。 */
 export type Moment = Size & { time: number; composer?: readonly [left: number, right: number] }
@@ -61,7 +62,7 @@ type Shapes = {
   place: (vertex: number, instance: number) => Vertex
   paint: (spot: { a: Vec; b: Vec }) => Vec
 }
-type Picture = { kind: 'picture'; color: (p: { uv: Vec; point: Vec; pixel: Vec; cell: Vec; px: number }) => Vec }
+type Picture = { kind: 'picture'; color: (p: { uv: Vec; point: Vec; cell: Vec }) => Vec }
 type Program = { passes: (Target | Shapes | Picture)[] }
 
 const now = { time: 0, width: 1, height: 1, size: vec([1, 1]), composer: vec([0, 0, 0, 0]) }
@@ -177,35 +178,41 @@ export async function loadShader(file: string) {
       })
     },
 
-    /** 每一批裡每個形狀的中線：從長條的一頭到另一頭。 */
-    axes(moment: Moment): { from: Point; to: Point }[][] {
+    /** 每一批裡的每個形狀：長條的中線從一頭到另一頭、有多寬（一半），畫進 buffer 的哪個顏色通道。 */
+    strips(moment: Moment): Strip[][] {
       go(moment)
       const middle = ([ax, ay]: Point, [bx, by]: Point): Point => [(ax + bx) / 2, (ay + by) / 2]
       return drawn.map(pass =>
         Array.from({ length: pass.options.instances }, (_, i) => {
-          const [a, b, c, d] = cornersOf(pass, i).map(pointOf) as [Point, Point, Point, Point]
-          return { from: middle(a, b), to: middle(c, d) }
+          const corners = cornersOf(pass, i)
+          const [a, b, c, d] = corners.map(pointOf) as [Point, Point, Point, Point]
+          // 長條正中央的顏色。
+          const [carriedA, carriedB] = (['a', 'b'] as const).map(name =>
+            vec([0, 1, 2, 3].map(lane => corners.reduce((sum, corner) => sum + (corner[name]?.lanes[lane] ?? 0) / 4, 0))),
+          ) as [Vec, Vec]
+          const { lanes } = pass.paint({ a: carriedA, b: carriedB })
+          return { from: middle(a, b), to: middle(c, d), half: Math.hypot(b[0] - a[0], b[1] - a[1]) / 2, channel: lanes.indexOf(Math.max(...lanes)) }
         }),
       )
     },
 
     /**
      * 把這一刻的畫面算好，回傳讀顏色的函式（0 到 1 的 r, g, b）。
-     * `detail` 是 buffer 的解析度打幾折，只影響多慢、不影響多深。
+     * buffer 只算一半的解析度：快四倍，量出來的對比差不到 0.05。
      */
-    paint(moment: Moment, detail = 0.5) {
+    paint(moment: Moment) {
       go(moment)
       for (const pass of program.passes) {
         if (pass.kind !== 'buffer') continue
-        pass.width = Math.ceil(now.width * pass.scale * detail)
-        pass.height = Math.ceil(now.height * pass.scale * detail)
+        pass.width = Math.ceil(now.width * pass.scale * 0.5)
+        pass.height = Math.ceil(now.height * pass.scale * 0.5)
         pass.data = new Float32Array(pass.width * pass.height * 4)
       }
       for (const pass of drawn) fill(pass, cornersOf)
 
       return ([x, y]: Point): number[] =>
         picture
-          .color({ uv: vec([x / now.width, y / now.height]), point: vec([x, y]), pixel: vec([x, y]), cell: vec([Math.floor(x), Math.floor(y)]), px: 1 })
+          .color({ uv: vec([x / now.width, y / now.height]), point: vec([x, y]), cell: vec([Math.floor(x), Math.floor(y)]) })
           .lanes.slice(0, 3)
     },
   }

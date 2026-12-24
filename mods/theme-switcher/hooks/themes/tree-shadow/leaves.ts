@@ -13,7 +13,7 @@ import {
 } from 'claude-code/shader'
 
 // ── 樹 ─────────────────────────────────────
-// 這四張表和 hash 跟 scenes/tree-shadow.ts 裡的一樣，改一邊就要改另一邊。
+// 這幾張表和 hash 的數字跟 scenes/tree-shadow.ts 裡的一樣（那邊把 TWIGS 和 TWIG_OF 併成一張），改一邊就要改另一邊。
 
 /** 大枝：長在哪裡 x, y、第幾層（0 遠、1 中、2 近）、多粗。 */
 const BOUGHS = table([
@@ -77,11 +77,11 @@ const hash = (n: number): number => {
 
 const rad = (deg: number): number => deg * 0.0174533
 
-/** 一陣風現在吹到 x 這裡有多強，0 到 1 多一點。大約 45 秒一次，每次的時間和強度都不同；從右邊吹過來，慢慢停下。 */
+/** 一陣風現在吹到 x 這裡有多強，0 到 1 多一點。平均 45 秒一次，間隔在 30 到 60 秒之間，每次的強度也不同；從右邊吹過來，慢慢停下。 */
 const gust = (x: number): number => {
   const t = time + 32 - (1600 - x) / 900
   const turn = floor(t / 45)
-  const since = t - turn * 45 - 4 - 22 * hash(turn * 2)
+  const since = t - turn * 45 - 4 - 15 * hash(turn * 2)
   const swell = smoothstep(0, 2.2, since) * exp(-max(since - 2.2, 0) / 3.6)
   return swell * (0.65 + 0.45 * hash(turn * 2 + 1)) * (1 + 0.38 * sin(since * 2.3))
 }
@@ -158,8 +158,9 @@ const leaves = shapes({ count: 4, instances: TWIG_COUNT * LEAVES, cover: 6.5, dr
   const isTip = k > LEAVES - 1.5
   const side = 1 - (k % 2) * 2
   const w = TWIGS.at(twig)
-  const of = TWIG_OF.at(twig)
-  const b = BOUGHS.at(of.y)
+  const leafSize = TWIG_OF.at(twig).x
+  const bough = TWIG_OF.at(twig).y
+  const b = BOUGHS.at(bough)
 
   // 小枝比大枝慢半拍，葉子再自己抖。
   const wind = gust(w.x)
@@ -167,11 +168,11 @@ const leaves = shapes({ count: 4, instances: TWIG_COUNT * LEAVES, cover: 6.5, dr
   const flutter = 2.2 * sin(time * (1.1 + 0.9 * hash(i + 4000)) + i * 2.4) * (1 + 1.2 * wind) - wind * 7 * side * hash(i + 5000)
 
   const along = (w.w * (k + 0.6)) / LEAVES
-  const stalk = onBough(w.x + cos(rad(w.z + lag)) * along, w.y + sin(rad(w.z + lag)) * along, of.y)
+  const stalk = onBough(w.x + cos(rad(w.z + lag)) * along, w.y + sin(rad(w.z + lag)) * along, bough)
   // 葉子左右交錯，會往下垂一點。
   const rest = w.z + (isTip ? 0 : side * (38 + 26 * hash(i))) + 10 * (hash(i + 1000) - 0.5) + 8 * cos(rad(w.z))
-  const face = rad(rest + lag + flutter + swing(of.y))
-  const long = of.x * (0.72 + 0.5 * hash(i + 2000)) * (isTip ? 1.05 : 1)
+  const face = rad(rest + lag + flutter + swing(bough))
+  const long = leafSize * (0.72 + 0.5 * hash(i + 2000)) * (isTip ? 1.05 : 1)
   const slim = 0.36 + 0.14 * hash(i + 3000)
 
   const c = corner(v)

@@ -3,7 +3,7 @@
 // 只有手機看得到這一張：手機不播 shader，所以它自己要是完整的畫面。
 // 桌面 app 的葉影是 shader 畫的（hooks/themes/tree-shadow/leaves.ts）；「減少動態」、shader 播不動的時候，桌面只有 theme.ts 墊的一面素牆。
 //
-// 手機的字幾乎佔滿整個寬度，沒有「欄外」可以放很深的葉影，所以這張整體比桌面的右上角淡：
+// 手機的字佔滿整個寬度，沒有「欄外」可以放很深的葉影，所以最深只到桌面文字欄裡的程度，比桌面的右側淡：
 // 全部的葉影放在同一個半透明的群組裡，疊再多層也不會比 DEEPEST 更深，淡色小字才看得清楚。
 //
 // 影子的柔邊是用幾圈越來越寬、半透明的描邊疊出來的，不用模糊濾鏡：枝葉一直在動，用濾鏡的話每一格都要重算一次模糊。
@@ -13,12 +13,13 @@
 const WALL = '#f3eee3'
 const SHADOW = '#645f42'
 
-/** 葉影最深多深。再深，淡色小字在上面就不到 4.5:1。 */
-const DEEPEST = 0.24
+/** 葉影最深多深。這已經是上限：再深，淡色小字在上面就不到 4.5:1。 */
+const DEEPEST = 0.3
 
 // ── 樹 ─────────────────────────────────────
 // 畫布是 1600x1000，y 往下，陽光從右上來。
-// 這三張表和 hash 跟 shader 裡的一樣，改一邊就要改另一邊；repo 的 tests/shaders.test.ts 會比畫出來是不是同一棵樹。
+// 這幾張表和 hash 的數字跟 shader 裡的一樣（那邊的小枝拆成 TWIGS、TWIG_OF 兩張），改一邊就要改另一邊；
+// repo 的 tests/shaders.test.ts 會比畫出來是不是同一棵樹。
 
 /** 大枝：長在哪裡 x, y、第幾層（0 遠、1 中、2 近）、多粗。 */
 const BOUGHS = [
@@ -95,15 +96,15 @@ function leaf(i: number): string {
 function boughPaths(bough: number) {
   const [ox, oy] = BOUGHS[bough]!
   const spine = SPINES.slice(bough * SEGMENTS, (bough + 1) * SEGMENTS)
-  const twigs = TWIGS.flatMap((twig, i) => (twig[5] === bough ? [i] : []))
+  const own = TWIGS.flatMap((twig, i) => (twig[5] === bough ? [i] : []))
 
   return {
     spine: [spine[0]!.slice(0, 2), ...spine.map(segment => segment.slice(2))].map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x! - ox} ${y! - oy}`).join(''),
-    stems: twigs
+    twigs: own
       .map(i => TWIGS[i]!)
       .map(([x, y, angle, length]) => `M${x - ox} ${y - oy}l${round(Math.cos(rad(angle)) * length)} ${round(Math.sin(rad(angle)) * length)}`)
       .join(''),
-    leaves: twigs.flatMap(i => Array.from({ length: LEAVES }, (_, k) => leaf(i * LEAVES + k))).join(''),
+    leaves: own.flatMap(i => Array.from({ length: LEAVES }, (_, k) => leaf(i * LEAVES + k))).join(''),
   }
 }
 
@@ -125,11 +126,11 @@ const GUST = [
   [100, 0],
 ] as const
 
-/** 一層的樣子和動得多厲害：多深、每一圈柔邊多寬、微風晃幾度、一陣風吹開幾度。 */
+/** 一層的樣子和動得多厲害：多深（最近的那層是 1，三層的比例跟桌面一樣）、每一圈柔邊多寬、微風晃幾度、一陣風吹開幾度。 */
 const LAYERS = [
-  { depth: 0.34, edges: [32, 27, 22, 17, 12, 7], sway: 0.55, gust: -2.6 },
-  { depth: 0.58, edges: [12, 9.5, 7, 4.5, 2], sway: 0.8, gust: -3.8 },
-  { depth: 0.9, edges: [4.5, 3, 1.5], sway: 1, gust: -5 },
+  { depth: 0.4, edges: [32, 27, 22, 17, 12, 7], sway: 0.55, gust: -2.6 },
+  { depth: 0.76, edges: [12, 9.5, 7, 4.5, 2], sway: 0.8, gust: -3.8 },
+  { depth: 1, edges: [4.5, 3, 1.5], sway: 1, gust: -5 },
 ] as const
 
 function motion(): string {
@@ -155,11 +156,11 @@ function motion(): string {
 function boughShadow(bough: number): string {
   const [x, y, layer, thick] = BOUGHS[bough]!
   const { depth, edges } = LAYERS[layer]
-  const { spine, stems, leaves } = boughPaths(bough)
+  const { spine, twigs, leaves } = boughPaths(bough)
   const id = `leaves-${bough}`
   const around = edges.map((width, i) => `<use href="#${id}" stroke="${SHADOW}" stroke-width="${width}" stroke-linejoin="round" opacity="${(1 / (edges.length + 1 - i)).toFixed(2)}"/>`)
 
-  return `<g transform="translate(${x} ${y})"><g class="gust-on-${bough}"><g class="sway-on-${bough}" opacity="${depth}">${around.join('')}<path id="${id}" d="${leaves}"/><path fill="none" stroke="${SHADOW}" stroke-width="${thick}" stroke-linecap="round" d="${spine}"/><path fill="none" stroke="${SHADOW}" stroke-width="${(thick / 2.4).toFixed(1)}" d="${stems}"/></g></g></g>`
+  return `<g transform="translate(${x} ${y})"><g class="gust-on-${bough}"><g class="sway-on-${bough}" opacity="${depth}">${around.join('')}<path id="${id}" d="${leaves}"/><path fill="none" stroke="${SHADOW}" stroke-width="${thick}" stroke-linecap="round" d="${spine}"/><path fill="none" stroke="${SHADOW}" stroke-width="${(thick / 2.4).toFixed(1)}" d="${twigs}"/></g></g></g>`
 }
 
 export default function draw(): string {
