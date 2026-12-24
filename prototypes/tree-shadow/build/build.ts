@@ -1,4 +1,4 @@
-// 原型，用完就丟。bun mods/prototype-tree-shadow/build/build.ts：重新產生 hooks/ 裡的 *.gen.ts 和 leaves.ts。
+// 原型，用完就丟。bun prototypes/tree-shadow/build/build.ts：重新產生 hooks/ 裡的 *.gen.ts 和 leaves.ts。
 import { colorsOf, render } from '../../../scripts/gen-colors.ts'
 import palette from './palette.ts'
 import { writeShader } from './shader.ts'
