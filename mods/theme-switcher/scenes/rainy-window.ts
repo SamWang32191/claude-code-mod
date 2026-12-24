@@ -374,7 +374,7 @@ type Shape = keyof typeof SHAPES
 /** 水珠映著的光：夜空的冷光，或街燈的暖光。 */
 type Tone = 'cool' | 'glow'
 
-/** 玻璃上一顆不動的水珠；x、y 是視窗的百分比，size 是外形放大幾倍。 */
+/** 一顆停著的水珠；x、y 是視窗的百分比，size 是外形放大幾倍。 */
 type Drop = { shape: Shape; tone: Tone; x: number; y: number; size: number }
 
 /** 畫一顆水珠：暗的上緣、映著燈光的下緣，再點一個高光。 */
@@ -400,7 +400,7 @@ const CALM_DROPS: readonly Drop[] = [
 ]
 
 /**
- * 一顆正往下滑的水珠和它身後的擦痕；原點在水珠中心，擦痕往上長 `trail` 點。
+ * 一顆滑落的水珠和它身後的擦痕；原點在水珠中心，擦痕往上長 `trail` 點。
  *
  * 動起來時，水珠從靜止位置上方 `rise` 點出發，經過靜止位置，再往下 `fall` 點淡掉，
  * 一趟 `seconds` 秒。`phase` 是一打開場景時已經走到一趟的哪裡（0 到 1）。
@@ -418,7 +418,7 @@ type Runner = {
 }
 
 /**
- * 滑過的水珠。靜止時就停在這裡：擦痕和水珠都完整，單看這一格也成立。
+ * 滑落的水珠。動畫拿掉時就停在這裡：擦痕和水珠都完整，單看這一格也成立。
  *
  * 最前面兩顆的水平位置最近，在手機上只差幾點，所以一趟的秒數相同、第二顆永遠領先，
  * 才不會並排滑下去；其他幾顆的秒數都不同，不會整片同進同出。
@@ -551,7 +551,7 @@ function motion({ trail, rise, fall, seconds, phase }: Runner, index: number): s
     .wake-${index}{animation:wake-${index} ${timing}}`
 }
 
-/** 畫一顆滑過的水珠：擦痕、斷在擦痕裡的小水珠、水珠本身，包在同一個群組裡一起滑。 */
+/** 畫一顆滑落的水珠：擦痕、斷在擦痕裡的小水珠、水珠本身，包在同一個群組裡一起滑。 */
 function runner({ x, y, size, trail, tone }: Runner, index: number): string {
   const random = seeded(61 + index * 17)
   const w = 3.6 * size
@@ -697,7 +697,7 @@ export default (): string => `<svg xmlns="http://www.w3.org/2000/svg" width="100
     ${edgeDrops().map(dropAt).join('\n    ')}
   </g>
 
-  <!-- 滑過的水珠和擦痕 -->
+  <!-- 滑落的水珠和擦痕 -->
   <g>
     ${RUNNERS.map(runner).join('\n    ')}
   </g>

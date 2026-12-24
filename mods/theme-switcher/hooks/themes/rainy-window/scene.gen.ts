@@ -321,7 +321,7 @@ export const scene = `<svg xmlns="http://www.w3.org/2000/svg" width="100%" heigh
     <svg x="0.8%" y="48%" overflow="visible"><use href="#round-glow" transform="scale(0.79)"/></svg>
   </g>
 
-  <!-- 滑過的水珠和擦痕 -->
+  <!-- 滑落的水珠和擦痕 -->
   <g>
     <svg x="85.6%" y="47%" overflow="visible"><g class="run-0" opacity="1">
       <g class="wake-0" opacity="1">

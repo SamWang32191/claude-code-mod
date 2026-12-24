@@ -28,6 +28,8 @@ const wander = (x: number, seed: number): number => {
   return mix(hash(k + seed), hash(k + 1 + seed), f) * 2 - 1
 }
 const corner = (v: number): vec2 => vec2((v % 2) * 2 - 1, v < 2 ? -1 : 1)
+/** 這一幀過了幾秒，最多算 0.1 秒：掉幀時水珠才不會一次跳太遠，霧也不會一次回太多。 */
+const frameTime = (): number => min(dt, 0.1)
 
 // ── 窗外的城市 ─────────────────────────────
 // 隔著窗看出去的暮色城市，跟 scenes/rainy-window.ts 是同一個構圖：粉紫到深藍的天、幾抹薄雲、
@@ -294,14 +296,78 @@ const restingAt = (i: number): vec4 => {
 /** 它還有多少水沒被吃（半徑）：腳下的霧被擦掉就是 0，回霧時慢慢長回來。 */
 const waterLeft = (drop: vec4): number => drop.z * drop.w * (1 - smoothstep(0.03, 0.35, film.sample(drop.xy, 0).x))
 
+// ── 滑落的水珠 ─────────────────────────────
+// 它們的資料、顆數、大小、速度，和吃掉停著的水珠的規則，都在這一節。
+//
+// 別的 pass 不直接讀 slidersNow，只問三件事：
+// - slidingAt：第幾顆現在的樣子
+// - eaten：這顆停著的水珠被吃了沒
+// - nearestSliding：離這裡最近的是哪一顆
+// 畫它們要用的數字照名字拿，不另外抄一份。
+
+// 顆數：編號從右側開始，接著是下緣，最後是左緣。
+const ON_RIGHT = 6
+const ON_BOTTOM = 2
+const ON_LEFT = 1
+/** 共有幾顆；一顆畫一次的 pass，instances 就是它。 */
+const SLIDERS = ON_RIGHT + ON_BOTTOM + ON_LEFT
+
+// 大小：以半徑計，單位是點；倍率和每秒的量另外註明。
+/** 剛出現時的大小：NEW_R 到 NEW_R + NEW_R_SPREAD。 */
+const NEW_R = 1.5
+const NEW_R_SPREAD = 3
+/** 開場的第一批大一點：NEW_R_SPREAD 再乘上這個。 */
+const OPENING = 1.4
+/** 長到多大才撐不住、開始滑：RIPE_R 到 RIPE_R + RIPE_R_SPREAD。 */
+const RIPE_R = 5.5
+const RIPE_R_SPREAD = 2
+/** 最大能長到多大。meal 只往外看兩圈網格，調大時要重算夠不夠。 */
+const MAX_R = 11
+/** 一路流掉水，比這個還小就當作流乾了，重新出現。 */
+const DRY_R = 0.5
+/** 開始滑之前長大的速度（點／秒）；每顆再乘上 0.6 到 1.4。 */
+const GROW = 0.2
+/** 每滑一點的距離，還沒擦過的霧讓它長大多少、一路留下的水讓它縮小多少。 */
+const GAIN_PER_POINT = 0.014
+const LOSS_PER_POINT = 0.009
+/** 長寬比：不動時高是寬的 TALL 倍；滑得越快拉得越長，最多再加 STRETCH。 */
+const TALL = 1.12
+const STRETCH = 0.75
+/** 中心低於下緣這麼多才算離開畫面：MAX_R 的一顆拉到最長時，上緣大約就在中心上方這麼遠。改了 MAX_R、TALL、STRETCH 要重算。 */
+const GONE_BELOW = 30
+
+// 速度：單位是點／秒，PACE_R 和 CATCH_UP 除外。前四個是目標速度，照半徑 PACE_R 的水珠訂的，由 paceOf 換算成每一顆自己的。
+/** 少數幾次一路衝到底。 */
+const RUSH = 240
+/** 黏住，幾乎不動。 */
+const STUCK = 2
+/** 慢滑：GLIDE + GLIDE_SPREAD × 0.35 到 1，也就是 30 到 60。 */
+const GLIDE = 14
+const GLIDE_SPREAD = 46
+/** 目標速度照多大的水珠訂（半徑，點）。 */
+const PACE_R = 7
+/** 半徑 r 的水珠實際要滑多快：跟半徑成正比，大顆的快。改了上面的大小，PACE_R 也要跟著改，速度才會跟原本一樣。 */
+const paceOf = (goal: number, r: number): number => goal * (r / PACE_R)
+/** 多快追上目標速度（每秒）：越大越快。 */
+const CATCH_UP = 2.2
+/** 比這個還慢就當作沒在滑，不擦霧。 */
+const MOVING = 1
+/** 每快這麼多，長寬比就加 1，加到 STRETCH 為止。 */
+const STRETCH_SPEED = 110
+
+// 吃掉停著的水珠。
 /** 滑落的水珠邊緣壓進停著的水珠多深才算吃到：0 是剛碰到邊，1 是壓到它的中心。 */
 const BITE = 0.25
+/** 停著的水珠至少要剩這麼多水（半徑）才吃得到。resting 也是比 0.5 小就不畫：兩個要一起改，才不會有水珠看得到卻吃不到。 */
+const EDIBLE = 0.5
+/** 吃到的水多快長上去（每秒）：越大越快。 */
+const SOAK = 9
 
 /**
  * 半徑 r 的滑落的水珠碰到 drop 了沒（0 或 1）。off 是從它到 drop 的點數，went 是它這一幀滑過的點數：
  * 滑過的那一段都算，滑得快也不會跳過去。
  *
- * meal（加水）和 swallow（讓 drop 消失）都問這一個、給一樣的數字：兩邊答案只要不同，就會有水珠消失了卻沒加到水，或是加了兩次。
+ * meal（加水）和 eaten（swallow 靠它決定要不要讓 drop 消失）都問這一個、給一樣的數字：兩邊答案只要不同，就會有水珠消失了卻沒加到水，或是加了兩次。
  */
 const touches = (off: vec2, went: number, r: number, drop: vec4): number =>
   step(length(vec2(off.x, off.y - clamp(off.y, 0, went))), r + drop.z * (1 - BITE))
@@ -316,21 +382,19 @@ const meal = (at: vec2, r: number, went: number): number => {
     const drop = restingAt(gx + gy * COLS)
     const l = waterLeft(drop)
     const onGrid = step(0, gx) * step(gx, COLS - 1) * step(0, gy) * step(gy, ROWS - 1)
-    got = got + l * l * onGrid * step(0.5, l) * touches(vec2((drop.xy - at) * size), went, r, drop)
+    got = got + l * l * onGrid * step(EDIBLE, l) * touches(vec2((drop.xy - at) * size), went, r, drop)
   }
   return got
 }
 
-// ── 會滑的水珠 ─────────────────────────────
 // 一顆三個 texel：第 0 列是 x, y（0..1）, 半徑, 速度（點／秒）；第 1 列是 倒數, 第幾次, 目標速度, 開始滑的半徑；
 // 第 2 列是 吃到了但還沒長上去的面積, 這一幀拿去問 touches 的半徑
-
-const slidersNow: Buffer = buffer({ size: [9, 3], float: 32, filter: 'nearest' }, p => {
+const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'nearest' }, p => {
   const i = p.cell.x
   const a = slidersNow.at(vec2(i, 0))
   const b = slidersNow.at(vec2(i, 1))
   let owed = slidersNow.at(vec2(i, 2)).x
-  const t = min(dt, 0.1)
+  const t = frameTime()
   let x = a.x
   let y = a.y
   let r = a.z
@@ -340,64 +404,92 @@ const slidersNow: Buffer = buffer({ size: [9, 3], float: 32, filter: 'nearest' }
   let goal = b.z
   let ripe = b.w
 
-  if (first || r < 0.5 || y * size.y < -30) {
+  if (first || r < DRY_R || y * size.y < -GONE_BELOW) {
     n = n + 1
     const h = hash(i * 17.3 + n * 3.1)
-    // 0–5 在右側，6、7 在下緣，8 在左緣
-    x = i < 5.5 ? 0.76 + (0.23 * (i + 0.15 + 0.7 * h)) / 6 : i < 7.5 ? 0.14 + 0.28 * (i - 6) + 0.24 * h : 0.015 + 0.04 * h
-    y = i < 5.5 ? 0.5 + 0.47 * hash(h * 91 + i) : i < 7.5 ? 0.16 + 0.1 * h : 0.35 + 0.4 * h
-    r = 1.5 + 3 * hash(i + n * 7.7) * (n < 1.5 ? 1.4 : 1)
+    x = i < ON_RIGHT - 0.5 ? 0.76 + (0.23 * (i + 0.15 + 0.7 * h)) / ON_RIGHT : i < ON_RIGHT + ON_BOTTOM - 0.5 ? 0.14 + 0.28 * (i - ON_RIGHT) + 0.24 * h : 0.015 + 0.04 * h
+    y = i < ON_RIGHT - 0.5 ? 0.5 + 0.47 * hash(h * 91 + i) : i < ON_RIGHT + ON_BOTTOM - 0.5 ? 0.16 + 0.1 * h : 0.35 + 0.4 * h
+    r = NEW_R + NEW_R_SPREAD * hash(i + n * 7.7) * (n < 1.5 ? OPENING : 1)
     v = 0
     wait = 2 * h
     goal = 0
-    ripe = 5.5 + 2 * hash(h * 37)
+    ripe = RIPE_R + RIPE_R_SPREAD * hash(h * 37)
     owed = 0
   } else if (r < ripe && goal < 0.5) {
     // 慢慢長大，重到撐不住才開始滑
-    r = r + t * 0.2 * (0.6 + 0.8 * hash(i * 5.1 + n))
+    r = r + t * GROW * (0.6 + 0.8 * hash(i * 5.1 + n))
   } else {
     wait = wait - t
     if (wait < 0) {
       const h = hash(n * 13.7 + i * 5.9 + floor(y * 997))
       const quick = step(0.86, hash(i * 3.3 + n * 11.9))
       // 黏住、慢滑；少數幾次一路衝到底
-      goal = quick > 0.5 ? 240 : h < 0.35 ? 2 : 14 + 46 * h
+      goal = quick > 0.5 ? RUSH : h < 0.35 ? STUCK : GLIDE + GLIDE_SPREAD * h
       wait = 0.7 + 2.6 * hash(h * 53)
     }
-    v = v + (goal * (r / 7) - v) * (1 - exp(-t * 2.2))
+    v = v + (paceOf(goal, r) - v) * (1 - exp(-t * CATCH_UP))
     const ahead = film.sample(vec2(x, y - (r * 1.5) / size.y), 0)
     // 還沒被擦過的地方有小水珠可以吃；一路也會留下一些水
-    r = min(11, r + v * t * (0.014 * (1 - smoothstep(0, 0.6, ahead.x)) - 0.009))
+    r = min(MAX_R, r + v * t * (GAIN_PER_POINT * (1 - smoothstep(0, 0.6, ahead.x)) - LOSS_PER_POINT))
     const turn = wander((y * size.y) / 34, i * 31.7 + n)
     x = x + ((turn * turn * turn * 0.75 + 0.05 * wander(y * size.y / 9, i * 7.1)) * v * t) / size.x
     y = y - (v * t) / size.y
   }
   // 吃掉碰到的停著的水珠：面積相加，分幾幀長上去才不會跳一下。
-  // 同一幀稍後 swallow 用同樣的位置和 bite 把它們腳下的霧擦掉，下一幀就不會再算一次
+  // 同一幀稍後 swallow 問 eaten，用的是同樣的位置和 bite，把它們腳下的霧擦掉，下一幀就不會再算一次
   const bite = r
   owed = owed + meal(vec2(x, y), bite, v * t)
-  const gain = owed * (1 - exp(-t * 9))
-  r = min(11, sqrt(r * r + gain))
+  const gain = owed * (1 - exp(-t * SOAK))
+  r = min(MAX_R, sqrt(r * r + gain))
   owed = owed - gain
   return p.cell.y < 0.5 ? vec4(x, y, r, v) : p.cell.y < 1.5 ? vec4(wait, n, goal, ripe) : vec4(owed, bite, 0, 1)
 })
+
+/** 第 k 顆現在的樣子：中心 at（0..1）、半徑 r、速度 speed（點／秒）、這一幀滑過的點數 went。 */
+const slidingAt = (k: number): { at: vec2; r: number; speed: number; went: number } => {
+  const a = slidersNow.at(vec2(k, 0))
+  return { at: a.xy, r: a.z, speed: a.w, went: a.w * frameTime() }
+}
+
+/** 停著的水珠 drop 這一幀被吃了沒。left 是它還剩多少水（waterLeft）：已經沒水的不算。 */
+const eaten = (drop: vec4, left: number): boolean => {
+  let hit = 0
+  for (const k of range(SLIDERS)) {
+    const { at, went } = slidingAt(k)
+    hit = max(hit, touches(vec2((drop.xy - at) * size), went, slidersNow.at(vec2(k, 2)).y, drop))
+  }
+  return !(hit < 0.5 || left < EDIBLE)
+}
+
+/** 離 from（0..1）最近的那顆滑落的水珠：to 是從 from 到它中心的點數，gap 是到它邊緣還差幾點。 */
+const nearestSliding = (from: vec2): { to: vec2; gap: number } => {
+  let to = vec2(0, -1)
+  let gap = 4000
+  for (const k of range(SLIDERS)) {
+    const { at, r } = slidingAt(k)
+    const off = vec2((at - from) * size)
+    const closer = step(length(off) - r, gap)
+    to = vec2(mix(to, off, closer))
+    gap = min(gap, length(off) - r)
+  }
+  return { to, gap }
+}
 
 // ── 玻璃上的霧被擦掉多少 ───────────────────
 // x 是擦掉的程度（約 25 秒回霧），y 是擦痕中線還留著的水，z 是這裡的水珠剛被吃掉、還在被吸過去：被吃時還剩幾成，0.3 秒內降到 0
 
 const film: Buffer = buffer({ scale: 0.75, float: 16 }, p => {
   const f = film.sample(p.uv, 0)
-  const t = min(dt, 0.1)
+  const t = frameTime()
   return first ? vec4(0) : vec4(max(0, f.x - t / 25), max(0, f.y - t / 14), max(0, f.z - t / 0.3), 1)
 })
 
-const wipe = shapes({ count: 4, instances: 9, cover: 0.1, draw: 'strip', into: film }, (v, i) => {
-  const a = slidersNow.at(vec2(i, 0))
+const wipe = shapes({ count: 4, instances: SLIDERS, cover: 0.1, draw: 'strip', into: film }, (v, i) => {
+  const drop = slidingAt(i)
   const c = corner(v)
-  const went = a.w * min(dt, 0.1)
-  const r = a.z * (0.7 + 0.18 * wander((a.y * size.y) / 13, i * 3.3))
-  const at = vec2(a.x * size.x + c.x * r, a.y * size.y + (c.y > 0 ? r + went : -r * 0.6))
-  return { at: vec2((at / size) * 2 - 1), a: vec4(c.x, (at.y - a.y * size.y) / r, went / r, 0), hide: a.w < 1 }
+  const r = drop.r * (0.7 + 0.18 * wander((drop.at.y * size.y) / 13, i * 3.3))
+  const at = vec2(drop.at.x * size.x + c.x * r, drop.at.y * size.y + (c.y > 0 ? r + drop.went : -r * 0.6))
+  return { at: vec2((at / size) * 2 - 1), a: vec4(c.x, (at.y - drop.at.y * size.y) / r, drop.went / r, 0), hide: drop.speed < MOVING }
 }, s => {
   const y = s.a.y > 0 ? max(0, s.a.y - s.a.z) : s.a.y
   const d = length(vec2(s.a.x, y))
@@ -410,15 +502,10 @@ const wipe = shapes({ count: 4, instances: 9, cover: 0.1, draw: 'strip', into: f
 const swallow = shapes({ count: 4, instances: COLS * ROWS, cover: 0.05, draw: 'strip', into: film }, (v, i) => {
   const drop = restingAt(i)
   const c = corner(v)
-  let hit = 0
-  for (const k of range(9)) {
-    const a = slidersNow.at(vec2(k, 0))
-    hit = max(hit, touches(vec2((drop.xy - a.xy) * size), a.w * min(dt, 0.1), slidersNow.at(vec2(k, 2)).y, drop))
-  }
   const l = waterLeft(drop)
   const r = max(drop.z, 2.5)
-  // 只擦還有水的：一直擦的話，貼著不動的水珠會讓它永遠停在「正在被吸」
-  return { at: vec2((drop.xy + (c * r) / size) * 2 - 1), a: vec4(c, l / drop.z, 0), hide: hit < 0.5 || l < 0.5 }
+  // eaten 只算還有水的：一直擦的話，滑落的水珠黏在旁邊不動時，會讓它永遠停在「正在被吸」
+  return { at: vec2((drop.xy + (c * r) / size) * 2 - 1), a: vec4(c, l / drop.z, 0), hide: !eaten(drop, l) }
 }, s => {
   const m = smoothstep(1, 0.6, length(s.a.xy))
   return vec4(m, 0, m * s.a.z, m)
@@ -517,16 +604,8 @@ const resting = shapes({ count: 4, instances: COLS * ROWS, cover: 0.12, draw: 's
   const sucked = film.sample(drop.xy, 0).z
   // 剛被吃掉的那 0.3 秒還看得到：從被吃時的大小縮到沒有
   const r = max(waterLeft(drop), drop.z * drop.w * sucked)
-  // 不記是誰吃的，當作是最近的那顆滑落的水珠：to 指向它，gap 是到它邊緣還差幾點
-  let to = vec2(0, -1)
-  let gap = 4000
-  for (const k of range(9)) {
-    const a = slidersNow.at(vec2(k, 0))
-    const off = vec2((a.xy - drop.xy) * size)
-    const closer = step(length(off) - a.z, gap)
-    to = vec2(mix(to, off, closer))
-    gap = min(gap, length(off) - a.z)
-  }
+  // 不記是誰吃的，當作是最近的那顆滑落的水珠
+  const { to, gap } = nearestSliding(drop.xy)
   // 被吸的時候朝對方伸過去，尖端剛好搭進對方的邊，兩顆連成一個形狀；越縮越細長
   const stretch = step(0.001, sucked) * clamp((gap + 2) / max(r, 0.5) - 1, 0, 1.5)
   const pull = vec2((to / max(length(to), 0.01)) * stretch)
@@ -544,12 +623,12 @@ const resting = shapes({ count: 4, instances: COLS * ROWS, cover: 0.12, draw: 's
   return vec4(lens(vec2(q / (1 + toward)), s.a.zw, s.b.x) * s.b.y)
 })
 
-const sliding = shapes({ count: 4, instances: 9, cover: 0.08, draw: 'strip' }, (v, i) => {
-  const a = slidersNow.at(vec2(i, 0))
+const sliding = shapes({ count: 4, instances: SLIDERS, cover: 0.08, draw: 'strip' }, (v, i) => {
+  const drop = slidingAt(i)
   const c = corner(v)
-  const tall = 1.12 + min(0.75, a.w / 110)
-  const at = vec2(vec2(a.x, a.y) * size + c * vec2(a.z, a.z * tall) + vec2(0, (tall - 1) * a.z))
-  return { at: vec2((at / size) * 2 - 1), a: vec4(c, a.x, a.y), b: vec4(a.z, tall, 0, 0) }
+  const tall = TALL + min(STRETCH, drop.speed / STRETCH_SPEED)
+  const at = vec2(drop.at * size + c * vec2(drop.r, drop.r * tall) + vec2(0, (tall - 1) * drop.r))
+  return { at: vec2((at / size) * 2 - 1), a: vec4(c, drop.at), b: vec4(drop.r, tall, 0, 0) }
 }, s => {
   // 上面窄、下面圓
   const q = vec2(s.a.x * (1 + (s.b.y - 1) * 0.75 * max(0, s.a.y + 0.2)), s.a.y)

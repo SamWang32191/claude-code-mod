@@ -184,7 +184,7 @@ test('不比 360×667 或 667×360 小的視窗裡，靜止時大顆的水珠和
     expect(outlines.filter(isTrail).length, label(size)).toBeGreaterThan(0)
     expect(outlines.filter(o => !isTrail(o)).length, label(size)).toBeGreaterThan(1)
 
-    // 一顆滑過的水珠和它自己的擦痕本來就連在一起，不比。
+    // 一顆滑落的水珠和它自己的擦痕本來就連在一起，不比。
     const collisions = outlines.flatMap((a, i) =>
       outlines
         .slice(i + 1)
