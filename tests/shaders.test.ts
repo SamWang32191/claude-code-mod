@@ -22,7 +22,7 @@ function shadersOf(mod: string): Shader[] {
 }
 
 describe('shader', () => {
-  // 判定成 fast 的 shader，弱的 GPU 上只會顯示靜止畫面；60 fps 比較耗電，慢慢滑的水珠也看不出差別。
+  // 判定成 fast 的 shader，弱的 GPU 上不會播，只剩底下墊的 SVG，雨窗在桌面就是一片深色；60 fps 比較耗電，慢慢滑落的水珠也看不出差別。
   test('每個 mod 的 shader 在任何 GPU 都能跑，而且是 30 fps', async () => {
     const mods = (await readdir(join(ROOT, 'mods'), { withFileTypes: true })).filter(d => d.isDirectory()).map(d => d.name)
     const shaders = mods.flatMap(shadersOf)
@@ -34,7 +34,7 @@ describe('shader', () => {
     }
   }, 60_000)
 
-  // 桌面播 shader 時城市是 shader 畫的，手機和「減少動態」看到的是 SVG：兩邊的燈要在同一個地方，換裝置才是同一個景。
+  // 桌面的城市是 shader 畫的，手機看到的是 SVG：兩邊的燈要在同一個地方，換裝置才是同一個景。
   // shader 只能 import 'claude-code/shader'，沒辦法共用同一份資料，所以兩邊各寫一份、在這裡比。
   test('雨窗的 shader 和靜止畫面，城市的燈在同樣的位置、同樣大小、同樣顏色和亮度', async () => {
     const source = await Bun.file(join(ROOT, 'mods/theme-switcher/hooks/themes/rainy-window/rain.ts')).text()

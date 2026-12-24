@@ -1,7 +1,8 @@
 // 雨窗的場景：一張固定的 SVG。這個檔不會被 mod 載入：`bun run gen` 用它組出 hooks/themes/rainy-window/scene.gen.ts。
 // 排水珠要幾毫秒，所以先組好，mod 載入時只拿現成的字串。
 //
-// 桌面 app 會在它上面播 shader（hooks/themes/rainy-window/rain.ts）；手機、「減少動態」、shader 播不動的時候只看得到這一張，所以它自己要是完整的畫面。
+// 只有手機看得到這一張：手機不播 shader，所以它自己要是完整的畫面。
+// 桌面 app 的雨窗是 shader 畫的（hooks/themes/rainy-window/rain.ts）；「減少動態」、shader 播不動的時候，桌面只有 theme.ts 墊的一片深色。
 //
 // 由遠到近五層：暮色的天 → 失焦的城市燈光 → 把中間壓暗的一層 → 玻璃上的霧 → 水珠。
 //
