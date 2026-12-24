@@ -59,7 +59,7 @@ const downtown = (x: number): number => bell(x - 1430, 250) + 0.28 * bell(x - 52
 /**
  * 失焦的大光斑：[顏色, x, y, 半徑, 亮度]，座標在 1600×1000 的畫布上。市中心、樓群、公路、左下的綠光各幾顆。
  *
- * hooks/themes/rainy-window/rain.ts 的 LAMPS 是同一份，改這裡也要改那裡：桌面播 shader 時看到的是那一份，其他時候是這一份。
+ * hooks/themes/rainy-window/rain.ts 的 LAMPS 是同一份，改這裡也要改那裡：桌面播 shader 時看到的是那一份，手機看到的是這一份。
  */
 export const LAMPS: readonly (readonly [Light, number, number, number, number])[] = [
   ['warm', 1500, 800, 24, 0.55],
