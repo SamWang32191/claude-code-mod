@@ -371,7 +371,10 @@ const EDIBLE = 0.5
 /** 吃到的水多快長上去（每秒）：越大越快。 */
 const SOAK = 9
 
-/** 從現在的中心滑到這裡的那一段（中心到 back）上，離 off 最近的一點。 */
+/** 從現在的中心到上一幀中心的點數：這一幀往下滑了 went 點，每往下 1 點往右 drift 點。 */
+const backBy = (drift: number, went: number): vec2 => vec2(vec2(-drift, 1) * went)
+
+/** 這一幀滑過的那一段（從現在的中心到上一幀的中心 back）上，離 off 最近的一點。 */
 const nearestOn = (back: vec2, off: vec2): vec2 => vec2(back * clamp(dot(off, back) / max(dot(back, back), 0.000001), 0, 1))
 
 /**
@@ -386,7 +389,7 @@ const touches = (off: vec2, back: vec2, r: number, drop: vec4): number =>
 /** 在 at、半徑 r 的滑落的水珠這一幀吃到多少：碰到的每一顆停著的水珠的面積（半徑平方）加起來。 */
 const meal = (at: vec2, r: number, back: vec2): number => {
   let got = 0
-  // 只看自己腳下和往外兩圈的網格位置：視窗寬 510 點、高 350 點以上，掉到 10 fps 時更遠的也碰不到
+  // 只看自己腳下和往外兩圈的網格位置：視窗寬 510 點、高 350 點以上，掉到 10 fps 時更遠的也碰不到。改了 MAX_R、RUSH、PACE_R 或 drift 的幅度要重算
   for (const k of range(25)) {
     const gx = floor(at.x * COLS) + (k % 5) - 2
     const gy = floor(at.y * ROWS) + floor(k / 5) - 2
@@ -455,7 +458,7 @@ const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'near
   // 吃掉碰到的停著的水珠：面積相加，分幾幀長上去才不會跳一下。
   // 同一幀稍後 swallow 問 eaten，用的是同樣的位置和 bite，把它們腳下的霧擦掉，下一幀就不會再算一次
   const bite = r
-  owed = owed + meal(vec2(x, y), bite, vec2(vec2(-drift, 1) * (v * t)))
+  owed = owed + meal(vec2(x, y), bite, backBy(drift, v * t))
   const gain = owed * (1 - exp(-t * SOAK))
   r = min(MAX_R, sqrt(r * r + gain))
   owed = owed - gain
@@ -475,7 +478,7 @@ const tailOf = (k: number): vec2 => {
 }
 
 /** 第 k 顆上一幀在哪：從現在的中心到那裡的點數。 */
-const cameFrom = (k: number): vec2 => vec2(vec2(-slidersNow.at(vec2(k, 2)).w, 1) * (slidingAt(k).speed * frameTime()))
+const cameFrom = (k: number): vec2 => backBy(slidersNow.at(vec2(k, 2)).w, slidingAt(k).speed * frameTime())
 
 /** 停著的水珠 drop 這一幀被吃了沒。left 是它還剩多少水（waterLeft）：已經沒水的不算。 */
 const eaten = (drop: vec4, left: number): boolean => {
