@@ -303,7 +303,7 @@ const waterLeft = (drop: vec4): number => drop.z * drop.w * (1 - smoothstep(0.03
 // - slidingAt：第幾顆現在的樣子
 // - eaten：這顆停著的水珠被吃了沒
 // - nearestSliding：離這裡最近的是哪一顆
-// 畫它們要用的數字照名字拿，不另外抄一份。
+// 別的 pass 要用這裡的數字時照名字拿，不另外抄一份。
 
 // 顆數：編號從右側開始，接著是下緣，最後是左緣。
 const ON_RIGHT = 6
@@ -358,7 +358,7 @@ const STRETCH_SPEED = 110
 // 吃掉停著的水珠。
 /** 滑落的水珠邊緣壓進停著的水珠多深才算吃到：0 是剛碰到邊，1 是壓到它的中心。 */
 const BITE = 0.25
-/** 停著的水珠至少要剩這麼多水（半徑）才吃得到。resting 也是比 0.5 小就不畫：兩個要一起改，才不會有水珠看得到卻吃不到。 */
+/** 停著的水珠至少要剩這麼多水（半徑）才吃得到。resting 也照它決定畫不畫，才不會有水珠看得到卻吃不到。 */
 const EDIBLE = 0.5
 /** 吃到的水多快長上去（每秒）：越大越快。 */
 const SOAK = 9
@@ -614,7 +614,7 @@ const resting = shapes({ count: 4, instances: COLS * ROWS, cover: 0.12, draw: 's
     at: vec2((drop.xy + (c * vec2(r * wide, r) * (1 + stretch)) / size) * 2 - 1),
     a: vec4(c * (1 + stretch), drop.xy),
     b: vec4(r, 0.25 + 0.75 * edge(drop.xy), pull),
-    hide: r < 0.5,
+    hide: r < EDIBLE,
   }
 }, s => {
   // 朝 pull 那一側的半徑放大成 1 + |pull|，另一側還是圓的
