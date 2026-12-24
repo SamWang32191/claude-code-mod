@@ -297,10 +297,11 @@ const restingAt = (i: number): vec4 => {
 const waterLeft = (drop: vec4): number => drop.z * drop.w * (1 - smoothstep(0.03, 0.35, film.sample(drop.xy, 0).x))
 
 // ── 滑落的水珠 ─────────────────────────────
-// 它們的資料、顆數、大小、速度，和吃掉停著的水珠的規則，都在這一節。
+// 它們的資料、顆數、大小、速度、朝向，和吃掉停著的水珠的規則，都在這一節。
 //
-// 別的 pass 不直接讀 slidersNow，只問三件事：
+// 別的 pass 不直接讀 slidersNow，只問四件事：
 // - slidingAt：第幾顆現在的樣子
+// - tailOf：第幾顆的尾端朝哪個方向
 // - eaten：這顆停著的水珠被吃了沒
 // - nearestSliding：離這裡最近的是哪一顆
 // 別的 pass 要用這裡的數字時照名字拿，不另外抄一份。
@@ -336,7 +337,7 @@ const STRETCH = 0.75
 /** 中心低於下緣這麼多才算離開畫面：MAX_R 的一顆拉到最長時，上緣大約就在中心上方這麼遠。改了 MAX_R、TALL、STRETCH 要重算。 */
 const GONE_BELOW = 30
 
-// 速度：單位是點／秒，PACE_R 和 CATCH_UP 除外。前四個是目標速度，照半徑 PACE_R 的水珠訂的，由 paceOf 換算成每一顆自己的。
+// 速度和轉向：單位是點／秒，PACE_R、CATCH_UP 和 TURN_LAG 除外。前四個是目標速度，照半徑 PACE_R 的水珠訂的，由 paceOf 換算成每一顆自己的。
 /** 少數幾次一路衝到底。 */
 const RUSH = 240
 /** 黏住，幾乎不動。 */
@@ -354,6 +355,12 @@ const CATCH_UP = 2.2
 const MOVING = 1
 /** 每快這麼多，長寬比就加 1，加到 STRETCH 為止。 */
 const STRETCH_SPEED = 110
+/**
+ * 轉彎時身體多慢才跟上：每滑過半徑的這麼多倍，跟新方向的差距縮到三成七。
+ * 身體有長度，圓的那一頭進了彎，尾端還沒到：太小會整顆一下子甩過去，太大尾端會偏出剛滑過的擦痕。
+ * 照滑過的距離算，黏住不動時就不會自己轉。
+ */
+const TURN_LAG = 1.2
 
 // 吃掉停著的水珠。
 /** 滑落的水珠邊緣壓進停著的水珠多深才算吃到：0 是剛碰到邊，1 是壓到它的中心。 */
@@ -388,12 +395,14 @@ const meal = (at: vec2, r: number, went: number): number => {
 }
 
 // 一顆三個 texel：第 0 列是 x, y（0..1）, 半徑, 速度（點／秒）；第 1 列是 倒數, 第幾次, 目標速度, 開始滑的半徑；
-// 第 2 列是 吃到了但還沒長上去的面積, 這一幀拿去問 touches 的半徑
+// 第 2 列是 吃到了但還沒長上去的面積, 這一幀拿去問 touches 的半徑, 身體往哪邊斜（每往下 1 點往右幾點）
 const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'nearest' }, p => {
   const i = p.cell.x
   const a = slidersNow.at(vec2(i, 0))
   const b = slidersNow.at(vec2(i, 1))
-  let owed = slidersNow.at(vec2(i, 2)).x
+  const c = slidersNow.at(vec2(i, 2))
+  let owed = c.x
+  let lean = c.z
   const t = frameTime()
   let x = a.x
   let y = a.y
@@ -415,6 +424,7 @@ const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'near
     goal = 0
     ripe = RIPE_R + RIPE_R_SPREAD * hash(h * 37)
     owed = 0
+    lean = 0
   } else if (r < ripe && goal < 0.5) {
     // 慢慢長大，重到撐不住才開始滑
     r = r + t * GROW * (0.6 + 0.8 * hash(i * 5.1 + n))
@@ -432,8 +442,11 @@ const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'near
     // 還沒被擦過的地方有小水珠可以吃；一路也會留下一些水
     r = min(MAX_R, r + v * t * (GAIN_PER_POINT * (1 - smoothstep(0, 0.6, ahead.x)) - LOSS_PER_POINT))
     const turn = wander((y * size.y) / 34, i * 31.7 + n)
-    x = x + ((turn * turn * turn * 0.75 + 0.05 * wander(y * size.y / 9, i * 7.1)) * v * t) / size.x
+    // 每往下 1 點往右幾點
+    const drift = turn * turn * turn * 0.75 + 0.05 * wander(y * size.y / 9, i * 7.1)
+    x = x + (drift * v * t) / size.x
     y = y - (v * t) / size.y
+    lean = mix(drift, lean, exp(-(v * t) / (r * TURN_LAG)))
   }
   // 吃掉碰到的停著的水珠：面積相加，分幾幀長上去才不會跳一下。
   // 同一幀稍後 swallow 問 eaten，用的是同樣的位置和 bite，把它們腳下的霧擦掉，下一幀就不會再算一次
@@ -442,13 +455,19 @@ const slidersNow: Buffer = buffer({ size: [SLIDERS, 3], float: 32, filter: 'near
   const gain = owed * (1 - exp(-t * SOAK))
   r = min(MAX_R, sqrt(r * r + gain))
   owed = owed - gain
-  return p.cell.y < 0.5 ? vec4(x, y, r, v) : p.cell.y < 1.5 ? vec4(wait, n, goal, ripe) : vec4(owed, bite, 0, 1)
+  return p.cell.y < 0.5 ? vec4(x, y, r, v) : p.cell.y < 1.5 ? vec4(wait, n, goal, ripe) : vec4(owed, bite, lean, 1)
 })
 
 /** 第 k 顆現在的樣子：中心 at（0..1）、半徑 r、速度 speed（點／秒）、這一幀滑過的點數 went。 */
 const slidingAt = (k: number): { at: vec2; r: number; speed: number; went: number } => {
   const a = slidersNow.at(vec2(k, 0))
   return { at: a.xy, r: a.z, speed: a.w, went: a.w * frameTime() }
+}
+
+/** 第 k 顆的身體朝哪裡：從圓的那一頭指向尾端，長度 1。直直往下滑時是正上方。 */
+const tailOf = (k: number): vec2 => {
+  const lean = slidersNow.at(vec2(k, 2)).z
+  return vec2(vec2(-lean, 1) / length(vec2(lean, 1)))
 }
 
 /** 停著的水珠 drop 這一幀被吃了沒。left 是它還剩多少水（waterLeft）：已經沒水的不算。 */
@@ -623,16 +642,22 @@ const resting = shapes({ count: 4, instances: COLS * ROWS, cover: 0.12, draw: 's
   return vec4(lens(vec2(q / (1 + toward)), s.a.zw, s.b.x) * s.b.y)
 })
 
+/** 把 q 從水珠自己的方向轉到螢幕的方向：原本朝正上方的，轉成朝 tail。 */
+const turned = (q: vec2, tail: vec2): vec2 => vec2(q.x * tail.y + q.y * tail.x, q.y * tail.y - q.x * tail.x)
+
+// 滑落的水珠：尾端朝著它滑過來的方向，整顆繞著圓的那一頭轉
 const sliding = shapes({ count: 4, instances: SLIDERS, cover: 0.08, draw: 'strip' }, (v, i) => {
   const drop = slidingAt(i)
   const c = corner(v)
   const tall = TALL + min(STRETCH, drop.speed / STRETCH_SPEED)
-  const at = vec2(drop.at * size + c * vec2(drop.r, drop.r * tall) + vec2(0, (tall - 1) * drop.r))
-  return { at: vec2((at / size) * 2 - 1), a: vec4(c, drop.at), b: vec4(drop.r, tall, 0, 0) }
+  const tail = tailOf(i)
+  const at = vec2(drop.at * size + turned(vec2(c * vec2(drop.r, drop.r * tall) + vec2(0, (tall - 1) * drop.r)), tail))
+  return { at: vec2((at / size) * 2 - 1), a: vec4(c, drop.at), b: vec4(drop.r, tall, tail) }
 }, s => {
-  // 上面窄、下面圓
+  // 尾端窄、另一頭圓
   const q = vec2(s.a.x * (1 + (s.b.y - 1) * 0.75 * max(0, s.a.y + 0.2)), s.a.y)
-  return lens(q, s.a.zw, s.b.x)
+  // 轉的只有外形：光從哪裡來跟水珠朝哪裡無關，暗邊和亮點照螢幕的上下畫
+  return lens(turned(q, s.b.zw), s.a.zw, s.b.x)
 })
 
 export default shader({ fps: 30, passes: [skyline, city, lamps, sparks, cars, slidersNow, film, wipe, swallow, glass, beads, resting, sliding] })
